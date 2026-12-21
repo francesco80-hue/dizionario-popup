@@ -15,7 +15,9 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -28,11 +30,14 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import kotlin.math.abs
+import kotlin.math.hypot
 
 class FloatingButtonService : Service() {
     private var windowManager: WindowManager? = null
     private var bubble: TextView? = null
-    private var popup: View? = null
+    private var dismissZone: TextView? = null
+    private var dismissParams: WindowManager.LayoutParams? = null
+    private var popupBackdrop: View? = null
     private var downRawX = 0f
     private var downRawY = 0f
     private var startX = 0
@@ -42,14 +47,15 @@ class FloatingButtonService : Service() {
     private fun isDarkMode(): Boolean =
         (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    private val ink get() = if (isDarkMode()) Color.rgb(240, 236, 242) else Color.rgb(34, 40, 52)
-    private val muted get() = if (isDarkMode()) Color.rgb(168, 175, 190) else Color.rgb(105, 114, 130)
-    private val accent get() = if (isDarkMode()) Color.rgb(110, 168, 254) else Color.rgb(22, 82, 168)
-    private val gold get() = Color.rgb(212, 170, 74)
-    private val paper get() = if (isDarkMode()) Color.rgb(24, 27, 34) else Color.rgb(252, 253, 255)
-    private val cardBg get() = if (isDarkMode()) Color.rgb(34, 38, 48) else Color.rgb(255, 255, 255)
-    private val cardStroke get() = if (isDarkMode()) Color.rgb(52, 58, 72) else Color.rgb(228, 234, 244)
-    private val soft get() = if (isDarkMode()) Color.rgb(42, 52, 72) else Color.rgb(238, 244, 253)
+    private val ink get() = if (isDarkMode()) Color.rgb(240, 244, 248) else Color.rgb(30, 41, 59)
+    private val muted get() = if (isDarkMode()) Color.rgb(160, 174, 192) else Color.rgb(100, 116, 139)
+    private val accent get() = if (isDarkMode()) Color.rgb(96, 165, 250) else Color.rgb(17, 74, 130)
+    private val gold get() = Color.rgb(200, 150, 46)
+    private val paper get() = if (isDarkMode()) Color.rgb(20, 26, 36) else Color.rgb(252, 253, 255)
+    private val cardBg get() = if (isDarkMode()) Color.rgb(30, 39, 54) else Color.rgb(255, 255, 255)
+    private val cardStroke get() = if (isDarkMode()) Color.rgb(51, 65, 85) else Color.rgb(226, 232, 240)
+    private val soft get() = if (isDarkMode()) Color.rgb(36, 52, 74) else Color.rgb(239, 246, 255)
+    private val successGreen get() = Color.rgb(22, 163, 74)
 
     override fun onCreate() {
         super.onCreate()
@@ -58,11 +64,16 @@ class FloatingButtonService : Service() {
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val stopIntent = PendingIntent.getService(
+            this, 1, Intent(this, FloatingButtonService::class.java).apply { action = ACTION_STOP_SERVICE },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Dizionario Popup attivo")
-            .setContentText("Tocca il pulsante mobile per cercare la parola copiata.")
+            .setContentText("Tocca l'icona mobile per cercare la parola copiata.")
             .setSmallIcon(android.R.drawable.ic_menu_search)
             .setContentIntent(openIntent)
+            .addAction(android.R.drawable.ic_menu_close_clear_cancel, "Disattiva", stopIntent)
             .setOngoing(true)
             .build()
 
@@ -84,22 +95,49 @@ class FloatingButtonService : Service() {
     private fun showBubble() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         val view = TextView(this).apply {
-            text = "📖"
-            textSize = 21f
+            text = "🔍"
+            textSize = 20f
             setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             alpha = 0.96f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.rgb(22, 82, 168))
-                setStroke(dp(2), gold)
+                setColor(Color.rgb(17, 74, 130))
+                setStroke(dp(2), Color.rgb(229, 193, 88))
             }
             elevation = dp(6).toFloat()
         }
         bubble = view
+
+        val targetView = TextView(this).apply {
+            text = "✕ Nascondi"
+            textSize = 13f
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.argb(230, 185, 28, 28))
+                cornerRadius = dp(24).toFloat()
+                setStroke(dp(1), Color.argb(180, 255, 255, 255))
+            }
+            setPadding(dp(18), dp(10), dp(18), dp(10))
+            elevation = dp(8).toFloat()
+        }
+        dismissZone = targetView
+        val dParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(36)
+        }
+        dismissParams = dParams
+
         val prefs = getSharedPreferences(PREFS, MODE_PRIVATE)
         val params = WindowManager.LayoutParams(
-            dp(46), dp(46), overlayType(),
+            dp(48), dp(48), overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
@@ -122,20 +160,36 @@ class FloatingButtonService : Service() {
                     val dx = (event.rawX - downRawX).toInt()
                     val dy = (event.rawY - downRawY).toInt()
                     if (abs(dx) > ViewConfiguration.get(this).scaledTouchSlop ||
-                        abs(dy) > ViewConfiguration.get(this).scaledTouchSlop) dragged = true
+                        abs(dy) > ViewConfiguration.get(this).scaledTouchSlop) {
+                        if (!dragged) {
+                            dragged = true
+                            dismissZone?.visibility = View.VISIBLE
+                        }
+                    }
                     if (dragged) {
                         params.x = (startX - dx).coerceAtLeast(0)
                         params.y = startY + dy
                         try { windowManager?.updateViewLayout(view, params) } catch (_: Exception) {}
+                        val overDismiss = isOverDismissZone(event.rawX, event.rawY)
+                        dismissZone?.scaleX = if (overDismiss) 1.12f else 1.0f
+                        dismissZone?.scaleY = if (overDismiss) 1.12f else 1.0f
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
+                    dismissZone?.visibility = View.GONE
+                    dismissZone?.scaleX = 1.0f
+                    dismissZone?.scaleY = 1.0f
                     if (dragged) {
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                            .putInt("bubble_x", params.x)
-                            .putInt("bubble_y", params.y)
-                            .apply()
+                        if (isOverDismissZone(event.rawX, event.rawY)) {
+                            Toast.makeText(this, "Icona mobile disattivata", Toast.LENGTH_SHORT).show()
+                            stopSelf()
+                        } else {
+                            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                .putInt("bubble_x", params.x)
+                                .putInt("bubble_y", params.y)
+                                .apply()
+                        }
                     } else {
                         val capture = Intent(this@FloatingButtonService, ClipboardCaptureActivity::class.java).apply {
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
@@ -144,36 +198,59 @@ class FloatingButtonService : Service() {
                     }
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_CANCEL -> {
+                    dismissZone?.visibility = View.GONE
+                    true
+                }
                 else -> false
             }
         }
         try {
+            windowManager?.addView(targetView, dParams)
             windowManager?.addView(view, params)
         } catch (_: Exception) {
             stopSelf()
         }
     }
 
+    private fun isOverDismissZone(rawX: Float, rawY: Float): Boolean {
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val targetX = screenW / 2f
+        val targetY = screenH - dp(60).toFloat()
+        return hypot((rawX - targetX).toDouble(), (rawY - targetY).toDouble()) < dp(75)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_SHOW_LOOKUP) {
-            showLookupPopup(intent.getStringExtra(EXTRA_COPIED_TEXT).orEmpty())
+        when (intent?.action) {
+            ACTION_STOP_SERVICE -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_SHOW_LOOKUP -> {
+                showLookupPopup(intent.getStringExtra(EXTRA_COPIED_TEXT).orEmpty())
+            }
         }
         return START_STICKY
     }
 
     private fun showLookupPopup(copied: String) {
-        val word = copied.split(Regex("\\s+")).firstOrNull().orEmpty()
+        val word = copied.split(Regex("\s+")).firstOrNull().orEmpty()
             .trim(' ', '.', ',', ';', ':', '!', '?', '“', '”', '"', '(', ')', '[', ']')
         val entry = if (word.isNotBlank()) Dictionary.find(this, word) else null
         val lookupTarget = entry?.word ?: word
 
-        bubble?.visibility = View.GONE
-        popup?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        if (lookupTarget.isNotBlank()) {
+            SearchHistory.add(this, lookupTarget)
+        }
 
-        // Contenitore esterno trasparente: toccando fuori dalla scheda il popup si chiude
-        val rootBackdrop = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(95, 10, 14, 22))
+        bubble?.visibility = View.GONE
+        dismissZone?.visibility = View.GONE
+        popupBackdrop?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+
+        // Sfondo trasparente cliccabile: toccando fuori dalla card il popup si chiude!
+        val backdrop = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(115, 0, 0, 0))
             setOnClickListener { closeLookupPopup() }
         }
 
@@ -183,6 +260,7 @@ class FloatingButtonService : Service() {
             background = rounded(paper, 24, cardStroke)
             elevation = dp(16).toFloat()
             isClickable = true
+            isFocusable = true
         }
 
         val header = LinearLayout(this).apply {
@@ -191,24 +269,32 @@ class FloatingButtonService : Service() {
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         brand.addView(label("DIZIONARIO POPUP", 10f, accent, true, 0))
-        brand.addView(label("Approfondisci la parola mentre leggi…", 13f, muted, false, 2))
+        brand.addView(label("Approfondisci la parola mentre leggi…", 12f, muted, false, 2))
         header.addView(brand, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
 
         if (entry != null) {
             val copyBtn = TextView(this).apply {
-                text = "Copia"
-                textSize = 13f
-                setTextColor(accent)
+                text = "Copia definizione"
+                textSize = 12f
                 setTypeface(typeface, Typeface.BOLD)
-                background = rounded(soft, 20)
+                setTextColor(accent)
+                background = rounded(soft, 16, cardStroke)
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                 lp.rightMargin = dp(8)
                 layoutParams = lp
                 setOnClickListener {
-                    val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText(entry.word, "${entry.word}: ${entry.definition}"))
-                    Toast.makeText(this@FloatingButtonService, "Definizione copiata", Toast.LENGTH_SHORT).show()
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    val textToCopy = "${entry.word}: ${entry.definition}"
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Definizione", textToCopy))
+                    text = "✓ Copiato"
+                    setTextColor(Color.WHITE)
+                    background = rounded(successGreen, 16)
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        text = "Copia definizione"
+                        setTextColor(accent)
+                        background = rounded(soft, 16, cardStroke)
+                    }, 2000)
                 }
             }
             header.addView(copyBtn)
@@ -220,7 +306,7 @@ class FloatingButtonService : Service() {
             gravity = Gravity.CENTER
             setTextColor(muted)
             background = rounded(soft, 30)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(12), dp(7), dp(12), dp(7))
             contentDescription = "Chiudi"
             setOnClickListener { closeLookupPopup() }
         }
@@ -236,13 +322,13 @@ class FloatingButtonService : Service() {
 
         if (word.isBlank()) {
             val emptyCard = sectionCard()
-            emptyCard.addView(label("Nessuna parola copiata", 21f, ink, true, 0))
-            emptyCard.addView(label("Copia una parola in un'app e tocca il pulsante mobile del dizionario.", 14f, muted, false, 8))
+            emptyCard.addView(label("Nessuna parola copiata", 20f, ink, true, 0))
+            emptyCard.addView(label("Copia prima una parola in un'app, poi tocca l'icona blu del dizionario.", 14f, muted, false, 8))
             body.addView(emptyCard)
         } else {
             val wordCard = sectionCard()
             val displayWord = (entry?.word ?: word).replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-            wordCard.addView(label(displayWord, 27f, ink, true, 0))
+            wordCard.addView(label(displayWord, 26f, ink, true, 0))
             if (entry != null && entry.word.lowercase() != word.lowercase()) {
                 wordCard.addView(label("Forma cercata: $word", 12f, muted, false, 2))
             }
@@ -320,26 +406,23 @@ class FloatingButtonService : Service() {
             } else {
                 val missingCard = sectionCard()
                 missingCard.addView(label("Voce non presente nel dizionario offline", 14f, ink, true, 0))
-                missingCard.addView(label("Puoi comunque cercarla direttamente online qui sotto.", 13f, muted, false, 5))
+                missingCard.addView(label("Puoi comunque cercarla direttamente nelle fonti online qui sotto.", 13f, muted, false, 5))
                 body.addView(missingCard)
             }
 
-            // Solo i 3 pulsanti richiesti: Google, JW.ORG e Biblioteca Online
+            // Solo 3 fonti dirette: Google, JW.ORG (/it/cerca/?q=), Biblioteca Online (WOL)
             val sourcesCard = sectionCard()
             sourcesCard.addView(label("APPROFONDISCI ONLINE", 10f, accent, true, 0))
 
             val encoded = Uri.encode(lookupTarget)
 
-            sourcesCard.addView(sourceRow("Google", "Cerca significato, Treccani e altri dizionari", "G") {
-                closeLookupPopup()
+            sourcesCard.addView(sourceRow("Google", "Cerca significato e dizionari online", "G") {
                 openWeb("https://www.google.com/search?q=" + Uri.encode("$lookupTarget significato"))
             })
-            sourcesCard.addView(sourceRow("JW.ORG", "Ricerca diretta su jw.org", "JW") {
-                closeLookupPopup()
-                openWeb("https://www.jw.org/it/ricerca/?q=$encoded")
+            sourcesCard.addView(sourceRow("JW.ORG", "Cerca direttamente su jw.org", "JW") {
+                openWeb("https://www.jw.org/it/cerca/?q=$encoded")
             })
-            sourcesCard.addView(sourceRow("Biblioteca Online", "Ricerca diretta su wol.jw.org", "WOL") {
-                closeLookupPopup()
+            sourcesCard.addView(sourceRow("Biblioteca Online", "Cerca nelle pubblicazioni su wol.jw.org", "WOL") {
                 openWeb("https://wol.jw.org/it/wol/s/r6/lp-i?q=$encoded")
             })
 
@@ -354,18 +437,20 @@ class FloatingButtonService : Service() {
 
         val width = (resources.displayMetrics.widthPixels * 0.92f).toInt().coerceAtMost(dp(580))
         val panelLp = FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
-        rootBackdrop.addView(panel, panelLp)
-        popup = rootBackdrop
+        backdrop.addView(panel, panelLp)
+        popupBackdrop = backdrop
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
             PixelFormat.TRANSLUCENT
         )
         try {
-            windowManager?.addView(rootBackdrop, params)
+            windowManager?.addView(backdrop, params)
         } catch (_: Exception) {
-            popup = null
+            popupBackdrop = null
             bubble?.visibility = View.VISIBLE
         }
     }
@@ -404,10 +489,10 @@ class FloatingButtonService : Service() {
             textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
-            setTextColor(accent)
-            background = rounded(soft, 10)
+            setTextColor(gold)
+            background = rounded(Color.rgb(17, 74, 130), 10)
         }
-        row.addView(icon, LinearLayout.LayoutParams(dp(40), dp(36)))
+        row.addView(icon, LinearLayout.LayoutParams(dp(38), dp(38)))
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(11), 0, 0, 0)
@@ -425,6 +510,7 @@ class FloatingButtonService : Service() {
 
     private fun openWeb(url: String) {
         try {
+            closeLookupPopup()
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(this, "Nessun browser disponibile per aprire il collegamento.", Toast.LENGTH_SHORT).show()
@@ -439,8 +525,8 @@ class FloatingButtonService : Service() {
         }
 
     private fun closeLookupPopup() {
-        popup?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
-        popup = null
+        popupBackdrop?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        popupBackdrop = null
         bubble?.visibility = View.VISIBLE
     }
 
@@ -454,9 +540,11 @@ class FloatingButtonService : Service() {
     }
 
     override fun onDestroy() {
-        popup?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        popupBackdrop?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        dismissZone?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
         bubble?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
-        popup = null
+        popupBackdrop = null
+        dismissZone = null
         bubble = null
         super.onDestroy()
     }
@@ -465,6 +553,7 @@ class FloatingButtonService : Service() {
 
     companion object {
         const val ACTION_SHOW_LOOKUP = "it.francesco.dizionariopopup.SHOW_LOOKUP"
+        const val ACTION_STOP_SERVICE = "it.francesco.dizionariopopup.STOP_SERVICE"
         const val EXTRA_COPIED_TEXT = "copied_text"
         private const val CHANNEL_ID = "dictionary_floating"
         private const val NOTIFICATION_ID = 7101

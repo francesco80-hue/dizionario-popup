@@ -5,6 +5,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -19,6 +21,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -39,13 +42,14 @@ class FloatingButtonService : Service() {
     private fun isDarkMode(): Boolean =
         (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
-    private val ink get() = if (isDarkMode()) Color.rgb(240, 235, 238) else Color.rgb(48, 43, 51)
-    private val muted get() = if (isDarkMode()) Color.rgb(175, 168, 178) else Color.rgb(119, 111, 121)
-    private val accent get() = if (isDarkMode()) Color.rgb(235, 95, 115) else Color.rgb(190, 43, 65)
-    private val paper get() = if (isDarkMode()) Color.rgb(28, 25, 30) else Color.rgb(255, 253, 250)
-    private val cardBg get() = if (isDarkMode()) Color.rgb(38, 34, 41) else Color.rgb(255, 255, 255)
-    private val cardStroke get() = if (isDarkMode()) Color.rgb(58, 52, 62) else Color.rgb(241, 234, 234)
-    private val soft get() = if (isDarkMode()) Color.rgb(55, 42, 48) else Color.rgb(249, 241, 241)
+    private val ink get() = if (isDarkMode()) Color.rgb(240, 236, 242) else Color.rgb(34, 40, 52)
+    private val muted get() = if (isDarkMode()) Color.rgb(168, 175, 190) else Color.rgb(105, 114, 130)
+    private val accent get() = if (isDarkMode()) Color.rgb(110, 168, 254) else Color.rgb(22, 82, 168)
+    private val gold get() = Color.rgb(212, 170, 74)
+    private val paper get() = if (isDarkMode()) Color.rgb(24, 27, 34) else Color.rgb(252, 253, 255)
+    private val cardBg get() = if (isDarkMode()) Color.rgb(34, 38, 48) else Color.rgb(255, 255, 255)
+    private val cardStroke get() = if (isDarkMode()) Color.rgb(52, 58, 72) else Color.rgb(228, 234, 244)
+    private val soft get() = if (isDarkMode()) Color.rgb(42, 52, 72) else Color.rgb(238, 244, 253)
 
     override fun onCreate() {
         super.onCreate()
@@ -87,8 +91,8 @@ class FloatingButtonService : Service() {
             alpha = 0.96f
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(Color.rgb(190, 43, 65))
-                setStroke(dp(1), Color.argb(180, 255, 255, 255))
+                setColor(Color.rgb(22, 82, 168))
+                setStroke(dp(2), gold)
             }
             elevation = dp(6).toFloat()
         }
@@ -167,11 +171,18 @@ class FloatingButtonService : Service() {
         bubble?.visibility = View.GONE
         popup?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
 
+        // Contenitore esterno trasparente: toccando fuori dalla scheda il popup si chiude
+        val rootBackdrop = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(95, 10, 14, 22))
+            setOnClickListener { closeLookupPopup() }
+        }
+
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(20), dp(16), dp(20), dp(14))
             background = rounded(paper, 24, cardStroke)
             elevation = dp(16).toFloat()
+            isClickable = true
         }
 
         val header = LinearLayout(this).apply {
@@ -180,11 +191,32 @@ class FloatingButtonService : Service() {
         }
         val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         brand.addView(label("DIZIONARIO POPUP", 10f, accent, true, 0))
-        brand.addView(label("La parola, mentre leggi", 13f, muted, false, 2))
+        brand.addView(label("Approfondisci la parola mentre leggi…", 13f, muted, false, 2))
         header.addView(brand, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        if (entry != null) {
+            val copyBtn = TextView(this).apply {
+                text = "Copia"
+                textSize = 13f
+                setTextColor(accent)
+                setTypeface(typeface, Typeface.BOLD)
+                background = rounded(soft, 20)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                lp.rightMargin = dp(8)
+                layoutParams = lp
+                setOnClickListener {
+                    val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText(entry.word, "${entry.word}: ${entry.definition}"))
+                    Toast.makeText(this@FloatingButtonService, "Definizione copiata", Toast.LENGTH_SHORT).show()
+                }
+            }
+            header.addView(copyBtn)
+        }
+
         val close = TextView(this).apply {
             text = "✕"
-            textSize = 18f
+            textSize = 17f
             gravity = Gravity.CENTER
             setTextColor(muted)
             background = rounded(soft, 30)
@@ -205,7 +237,7 @@ class FloatingButtonService : Service() {
         if (word.isBlank()) {
             val emptyCard = sectionCard()
             emptyCard.addView(label("Nessuna parola copiata", 21f, ink, true, 0))
-            emptyCard.addView(label("Copia una parola in un'app e tocca il pulsante rosso del dizionario.", 14f, muted, false, 8))
+            emptyCard.addView(label("Copia una parola in un'app e tocca il pulsante mobile del dizionario.", 14f, muted, false, 8))
             body.addView(emptyCard)
         } else {
             val wordCard = sectionCard()
@@ -288,83 +320,50 @@ class FloatingButtonService : Service() {
             } else {
                 val missingCard = sectionCard()
                 missingCard.addView(label("Voce non presente nel dizionario offline", 14f, ink, true, 0))
-                missingCard.addView(label("Puoi comunque cercarla nelle fonti online qui sotto.", 13f, muted, false, 5))
+                missingCard.addView(label("Puoi comunque cercarla direttamente online qui sotto.", 13f, muted, false, 5))
                 body.addView(missingCard)
             }
 
+            // Solo i 3 pulsanti richiesti: Google, JW.ORG e Biblioteca Online
             val sourcesCard = sectionCard()
             sourcesCard.addView(label("APPROFONDISCI ONLINE", 10f, accent, true, 0))
 
             val encoded = Uri.encode(lookupTarget)
-            val slug = Uri.encode(lookupTarget.lowercase())
 
-            sourcesCard.addView(sourceRow("Google", "Cerca significato e utilizzi", "G") {
+            sourcesCard.addView(sourceRow("Google", "Cerca significato, Treccani e altri dizionari", "G") {
+                closeLookupPopup()
                 openWeb("https://www.google.com/search?q=" + Uri.encode("$lookupTarget significato"))
             })
-            sourcesCard.addView(sourceRow("JW.ORG", "Cerca la parola su jw.org", "JW") {
+            sourcesCard.addView(sourceRow("JW.ORG", "Ricerca diretta su jw.org", "JW") {
+                closeLookupPopup()
                 openWeb("https://www.jw.org/it/ricerca/?q=$encoded")
             })
-
-            val moreHeader = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(2), dp(10), dp(2), dp(4))
-            }
-            val moreTitle = TextView(this).apply {
-                text = "Altre fonti (Wikipedia, Treccani, Zingarelli)"
-                textSize = 13f
-                setTextColor(accent)
-                setTypeface(typeface, Typeface.BOLD)
-            }
-            moreHeader.addView(moreTitle, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            val expandIcon = TextView(this).apply {
-                text = "＋"
-                textSize = 18f
-                setTextColor(accent)
-                gravity = Gravity.CENTER
-            }
-            moreHeader.addView(expandIcon, LinearLayout.LayoutParams(dp(28), dp(28)))
-            sourcesCard.addView(moreHeader)
-
-            val moreLinks = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                visibility = View.GONE
-                setPadding(0, dp(4), 0, 0)
-            }
-            moreLinks.addView(sourceRow("Wikipedia", "Voce enciclopedica", "W") {
-                openWeb("https://it.wikipedia.org/w/index.php?search=$encoded")
+            sourcesCard.addView(sourceRow("Biblioteca Online", "Ricerca diretta su wol.jw.org", "WOL") {
+                closeLookupPopup()
+                openWeb("https://wol.jw.org/it/wol/s/r6/lp-i?q=$encoded")
             })
-            moreLinks.addView(sourceRow("Treccani", "Vocabolario della lingua italiana", "T") {
-                openWeb("https://www.treccani.it/vocabolario/$slug/")
-            })
-            moreLinks.addView(sourceRow("Zingarelli", "Ricerca sul dizionario Zanichelli", "Z") {
-                openWeb("https://www.google.com/search?q=" + Uri.encode("site:dizionaripiu.zanichelli.it OR Zingarelli $lookupTarget"))
-            })
-            sourcesCard.addView(moreLinks)
-
-            moreHeader.setOnClickListener {
-                val expanded = moreLinks.visibility != View.VISIBLE
-                moreLinks.visibility = if (expanded) View.VISIBLE else View.GONE
-                expandIcon.text = if (expanded) "−" else "＋"
-            }
 
             body.addView(sourcesCard)
         }
 
         scroll.addView(body)
-        val maxHeight = (resources.displayMetrics.heightPixels * 0.62f).toInt().coerceAtMost(dp(480))
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.64f).toInt().coerceAtMost(dp(500))
         panel.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, maxHeight
         ))
-        popup = panel
+
         val width = (resources.displayMetrics.widthPixels * 0.92f).toInt().coerceAtMost(dp(580))
+        val panelLp = FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        rootBackdrop.addView(panel, panelLp)
+        popup = rootBackdrop
+
         val params = WindowManager.LayoutParams(
-            width, WindowManager.LayoutParams.WRAP_CONTENT, overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.CENTER }
+        )
         try {
-            windowManager?.addView(panel, params)
+            windowManager?.addView(rootBackdrop, params)
         } catch (_: Exception) {
             popup = null
             bubble?.visibility = View.VISIBLE
@@ -402,13 +401,13 @@ class FloatingButtonService : Service() {
         }
         val icon = TextView(this).apply {
             text = mark
-            textSize = 13f
+            textSize = 12f
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
             setTextColor(accent)
             background = rounded(soft, 10)
         }
-        row.addView(icon, LinearLayout.LayoutParams(dp(36), dp(36)))
+        row.addView(icon, LinearLayout.LayoutParams(dp(40), dp(36)))
         val texts = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(11), 0, 0, 0)

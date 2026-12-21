@@ -7,8 +7,9 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
 class LookupActivity : ComponentActivity() {
@@ -27,7 +29,7 @@ class LookupActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setFinishOnTouchOutside(true)
+        setFinishOnTouchOutside(AppPrefs.getCloseOnOutsideTouch(this))
         if (!intent.getBooleanExtra(EXTRA_READ_CLIPBOARD, false)) showLookup()
     }
 
@@ -43,6 +45,7 @@ class LookupActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         shownForCurrentIntent = false
+        setFinishOnTouchOutside(AppPrefs.getCloseOnOutsideTouch(this))
         if (!intent.getBooleanExtra(EXTRA_READ_CLIPBOARD, false)) showLookup()
     }
 
@@ -64,19 +67,33 @@ class LookupActivity : ComponentActivity() {
         val initialWord = selected.split(Regex("""\s+""")).firstOrNull().orEmpty()
             .trim(' ', '.', ',', ';', ':', '!', '?', '“', '”', '"', '(', ')', '[', ']')
 
+        val dark = AppPrefs.isDarkEffective(this)
+        val scale = if (AppPrefs.isLargeText(this)) 1.18f else 1.0f
+
+        val outerBg = if (dark) Color(0xFF121926) else Color(0xFFEDF4FC)
+        val cardColor = if (dark) Color(0xFF1D2738) else Color.White
+        val borderColor = if (dark) Color(0xFF425673) else Color(0xFFBDD6F2)
+        val accentColor = if (dark) Color(0xFF7DD3FC) else Color(0xFF114A82)
+        val textColor = if (dark) Color(0xFFF1F5F9) else Color(0xFF1E293B)
+        val mutedColor = if (dark) Color(0xFFA0AEC0) else Color(0xFF64748B)
+        val chipBg = if (dark) Color(0xFF26354D) else Color(0xFFE3EFFC)
+
         setContent {
-            val dark = isSystemInDarkTheme()
             val colors = if (dark) {
                 darkColorScheme(
-                    primary = Color(0xFF60A5FA),
-                    surface = Color(0xFF141A24),
-                    surfaceVariant = Color(0xFF24344A)
+                    primary = accentColor,
+                    surface = outerBg,
+                    surfaceVariant = chipBg,
+                    onSurface = textColor,
+                    onSurfaceVariant = mutedColor
                 )
             } else {
                 lightColorScheme(
-                    primary = Color(0xFF114A82),
-                    surface = Color(0xFFFCFDFF),
-                    surfaceVariant = Color(0xFFEFF6FF)
+                    primary = accentColor,
+                    surface = outerBg,
+                    surfaceVariant = chipBg,
+                    onSurface = textColor,
+                    onSurfaceVariant = mutedColor
                 )
             }
 
@@ -98,13 +115,17 @@ class LookupActivity : ComponentActivity() {
             }
 
             MaterialTheme(colorScheme = colors) {
-                Surface(shape = RoundedCornerShape(22.dp)) {
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = outerBg,
+                    border = BorderStroke(1.5.dp, borderColor)
+                ) {
                     Column(
                         Modifier
                             .fillMaxWidth()
                             .heightIn(max = 580.dp)
                             .verticalScroll(rememberScrollState())
-                            .padding(20.dp),
+                            .padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
@@ -112,12 +133,19 @@ class LookupActivity : ComponentActivity() {
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(
-                                entry?.word ?: currentWord.ifBlank { "Nessuna parola copiata" },
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "DIZIONARIO POPUP",
+                                    fontSize = (10 * scale).sp,
+                                    color = accentColor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "Approfondisci la parola mentre leggi…",
+                                    fontSize = (12 * scale).sp,
+                                    color = mutedColor
+                                )
+                            }
                             if (entry != null) {
                                 Button(
                                     onClick = {
@@ -126,81 +154,223 @@ class LookupActivity : ComponentActivity() {
                                         copiedFeedback = true
                                     },
                                     colors = ButtonDefaults.buttonColors(
-                                        containerColor = if (copiedFeedback) Color(0xFF16A34A) else MaterialTheme.colorScheme.primary
+                                        containerColor = if (copiedFeedback) Color(0xFF16A34A) else cardColor,
+                                        contentColor = if (copiedFeedback) Color.White else accentColor
                                     ),
+                                    border = if (copiedFeedback) null else BorderStroke(1.5.dp, borderColor),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
-                                    Text(if (copiedFeedback) "✓ Copiato" else "Copia definizione", style = MaterialTheme.typography.labelMedium)
+                                    Text(
+                                        if (copiedFeedback) "✓ Copiato" else "Copia definizione",
+                                        fontSize = (12 * scale).sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(20.dp),
+                                color = cardColor,
+                                border = BorderStroke(1.5.dp, borderColor),
+                                modifier = Modifier.clickable { finish() }
+                            ) {
+                                Text(
+                                    "✕",
+                                    fontSize = 15.sp,
+                                    color = mutedColor,
+                                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = cardColor,
+                            border = BorderStroke(1.5.dp, borderColor),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(14.dp)) {
+                                val displayWord = (entry?.word ?: currentWord.ifBlank { "Nessuna parola copiata" })
+                                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                                Text(
+                                    displayWord,
+                                    fontSize = (24 * scale).sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = textColor
+                                )
+                                if (entry != null && entry.word.lowercase() != currentWord.lowercase() && currentWord.isNotBlank()) {
+                                    Text(
+                                        "Forma cercata: $currentWord",
+                                        fontSize = (12 * scale).sp,
+                                        color = mutedColor
+                                    )
+                                }
+                                if (entry?.pos?.isNotBlank() == true) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Surface(color = chipBg, shape = RoundedCornerShape(8.dp)) {
+                                        Text(
+                                            entry.pos,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                            fontSize = (12 * scale).sp,
+                                            color = accentColor,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                 }
                             }
                         }
 
                         if (entry != null) {
-                            if (entry.pos.isNotBlank()) {
-                                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
-                                    Text(
-                                        entry.pos,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        fontWeight = FontWeight.Bold
-                                    )
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = cardColor,
+                                border = BorderStroke(1.5.dp, borderColor),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text("SIGNIFICATO", fontSize = (10 * scale).sp, color = accentColor, fontWeight = FontWeight.Bold)
+                                    Text(entry.definition, fontSize = (16 * scale).sp, color = textColor)
                                 }
                             }
-                            Text("VOCABOLARIO", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                            Text(entry.definition)
 
                             if (entry.synonyms.isNotEmpty()) {
-                                Text("Sinonimi e termini affini (tocca per cercare)", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                @OptIn(ExperimentalLayoutApi::class)
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    entry.synonyms.distinct().take(15).forEach { syn ->
-                                        Surface(
-                                            color = MaterialTheme.colorScheme.surfaceVariant,
-                                            shape = RoundedCornerShape(8.dp),
-                                            modifier = Modifier.clickable { currentWord = syn }
-                                        ) {
-                                            Text(syn, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = cardColor,
+                                    border = BorderStroke(1.5.dp, borderColor),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text(
+                                            "SINONIMI E TERMINI AFFINI (TOCCA PER CERCARE)",
+                                            fontSize = (10 * scale).sp,
+                                            color = accentColor,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        @OptIn(ExperimentalLayoutApi::class)
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            entry.synonyms.distinct().take(15).forEach { syn ->
+                                                Surface(
+                                                    color = chipBg,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.dp, borderColor),
+                                                    modifier = Modifier.clickable { currentWord = syn }
+                                                ) {
+                                                    Text(
+                                                        syn,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                        fontSize = (13 * scale).sp,
+                                                        color = textColor
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
+
                             if (entry.examples.isNotEmpty()) {
-                                Text("Esempi", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                entry.examples.take(3).forEach { Text("“$it”") }
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = cardColor,
+                                    border = BorderStroke(1.5.dp, borderColor),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text(
+                                            if (entry.examples.size == 1) "ESEMPIO" else "ESEMPI",
+                                            fontSize = (10 * scale).sp,
+                                            color = accentColor,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        entry.examples.take(3).forEach {
+                                            Text("“$it”", fontSize = (14 * scale).sp, color = textColor)
+                                        }
+                                    }
+                                }
                             }
+
                             if (entry.encyclopedia.isNotBlank()) {
-                                HorizontalDivider()
-                                Text("PRONUNCIA ED ETIMOLOGIA", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                Text(entry.encyclopedia, style = MaterialTheme.typography.bodySmall)
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = cardColor,
+                                    border = BorderStroke(1.5.dp, borderColor),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Text("PRONUNCIA ED ETIMOLOGIA", fontSize = (10 * scale).sp, color = accentColor, fontWeight = FontWeight.Bold)
+                                        Text(entry.encyclopedia, fontSize = (13 * scale).sp, color = mutedColor)
+                                    }
+                                }
                             }
                         } else {
-                            Text(if (currentWord.isBlank()) "Copia prima una singola parola in JW Library o in un'altra app, poi tocca l'icona blu." else "La parola '$currentWord' non è presente nel dizionario offline.")
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = cardColor,
+                                border = BorderStroke(1.5.dp, borderColor),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    if (currentWord.isBlank()) "Copia prima una singola parola in JW Library o in un'altra app, poi tocca l'icona blu."
+                                    else "La parola '$currentWord' non è presente nel dizionario offline. Puoi cercarla online qui sotto.",
+                                    modifier = Modifier.padding(14.dp),
+                                    fontSize = (14 * scale).sp,
+                                    color = mutedColor
+                                )
+                            }
                         }
 
                         if (searchTerm.isNotBlank()) {
                             val encoded = Uri.encode(searchTerm)
-                            HorizontalDivider()
-                            Text("APPROFONDISCI ONLINE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                OutlinedButton(
-                                    onClick = { openUrl("https://www.google.com/search?q=" + Uri.encode("$searchTerm significato")) },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("Google") }
-                                Button(
-                                    onClick = { openUrl("https://www.jw.org/it/cerca/?q=$encoded") },
-                                    modifier = Modifier.weight(1f)
-                                ) { Text("JW.ORG") }
-                            }
-                            OutlinedButton(
-                                onClick = { openUrl("https://wol.jw.org/it/wol/s/r6/lp-i?q=$encoded") },
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = cardColor,
+                                border = BorderStroke(1.5.dp, borderColor),
                                 modifier = Modifier.fillMaxWidth()
-                            ) { Text("Biblioteca Online (WOL)") }
-                        }
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text("APPROFONDISCI ONLINE", fontSize = (10 * scale).sp, color = accentColor, fontWeight = FontWeight.Bold)
 
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TextButton(onClick = { finish() }) { Text("✕ Chiudi") }
+                                    SourceDirectRow(
+                                        title = "Google",
+                                        subtitle = "Cerca significato e dizionari online",
+                                        mark = "G",
+                                        badgeBg = if (dark) Color(0xFF1E3A5F) else Color(0xFFE3F2FD),
+                                        badgeText = if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0),
+                                        textColor = textColor,
+                                        mutedColor = mutedColor,
+                                        scale = scale
+                                    ) {
+                                        openUrl("https://www.google.com/search?q=" + Uri.encode("$searchTerm significato"))
+                                    }
+
+                                    SourceDirectRow(
+                                        title = "JW.ORG",
+                                        subtitle = "Cerca direttamente sul sito ufficiale",
+                                        mark = "JW",
+                                        badgeBg = if (dark) Color(0xFF283059) else Color(0xFFE8EAF6),
+                                        badgeText = if (dark) Color(0xFF9FA8DA) else Color(0xFF283593),
+                                        textColor = textColor,
+                                        mutedColor = mutedColor,
+                                        scale = scale
+                                    ) {
+                                        openUrl("https://www.jw.org/it/cerca/?q=$encoded")
+                                    }
+
+                                    SourceDirectRow(
+                                        title = "Biblioteca Online",
+                                        subtitle = "Cerca nelle pubblicazioni su wol.jw.org",
+                                        mark = "WOL",
+                                        badgeBg = if (dark) Color(0xFF4A3B18) else Color(0xFFFFF8E1),
+                                        badgeText = if (dark) Color(0xFFFFE082) else Color(0xFFB27B00),
+                                        textColor = textColor,
+                                        mutedColor = mutedColor,
+                                        scale = scale
+                                    ) {
+                                        openUrl("https://wol.jw.org/it/wol/s/r6/lp-i?q=$encoded")
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -210,5 +380,48 @@ class LookupActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_READ_CLIPBOARD = "read_dictionary_clipboard"
+    }
+}
+
+@Composable
+private fun SourceDirectRow(
+    title: String,
+    subtitle: String,
+    mark: String,
+    badgeBg: Color,
+    badgeText: Color,
+    textColor: Color,
+    mutedColor: Color,
+    scale: Float,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onClick() }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(11.dp)
+    ) {
+        Surface(
+            shape = RoundedCornerShape(11.dp),
+            color = badgeBg,
+            border = BorderStroke(1.dp, badgeText.copy(alpha = 0.45f)),
+            modifier = Modifier.size(40.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    mark,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = badgeText
+                )
+            }
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(title, fontSize = (14 * scale).sp, fontWeight = FontWeight.Bold, color = textColor)
+            Text(subtitle, fontSize = (11 * scale).sp, color = mutedColor)
+        }
+        Text("↗", fontSize = 17.sp, color = mutedColor)
     }
 }

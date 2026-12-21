@@ -236,3 +236,421 @@ class FloatingButtonService : Service() {
         }
     }
 
+    private fun isOverDismissZone(rawX: Float, rawY: Float): Boolean {
+        val screenW = resources.displayMetrics.widthPixels
+        val screenH = resources.displayMetrics.heightPixels
+        val targetX = screenW / 2f
+        val targetY = screenH - dp(60).toFloat()
+        return hypot((rawX - targetX).toDouble(), (rawY - targetY).toDouble()) < dp(75)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP_SERVICE -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_SHOW_LOOKUP -> {
+                showLookupPopup(intent.getStringExtra(EXTRA_COPIED_TEXT).orEmpty())
+            }
+        }
+        return START_STICKY
+    }
+
+    private fun listenButton(targetWord: String): TextView =
+        TextView(this).apply {
+            text = "🔊 Ascolta"
+            textSize = scaledSp(12f)
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(accent)
+            background = rounded(soft, 12, cardStroke, 1.2f)
+            setPadding(dp(10), dp(6), dp(10), dp(6))
+            setOnClickListener { speakWord(targetWord) }
+        }
+
+    private fun showLookupPopup(copied: String) {
+        val word = copied.split(Regex("""\s+""")).firstOrNull().orEmpty()
+            .trim(' ', '.', ',', ';', ':', '!', '?', '“', '”', '"', '(', ')', '[', ']')
+        val entry = if (word.isNotBlank()) Dictionary.find(this, word) else null
+        val lookupTarget = entry?.word ?: word
+
+        if (lookupTarget.isNotBlank()) {
+            SearchHistory.add(this, lookupTarget)
+        }
+
+        bubble?.visibility = View.GONE
+        dismissZone?.visibility = View.GONE
+        popupBackdrop?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+
+        val backdrop = FrameLayout(this).apply {
+            setBackgroundColor(Color.argb(120, 0, 0, 0))
+            setOnClickListener {
+                if (AppPrefs.getCloseOnOutsideTouch(this@FloatingButtonService)) {
+                    closeLookupPopup()
+                }
+            }
+        }
+
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(14))
+            background = rounded(paper, 24, cardStroke, 1.5f)
+            elevation = dp(16).toFloat()
+            isClickable = true
+            isFocusable = true
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(label("DIZIONARIO POPUP", scaledSp(10f), accent, true, 0))
+        brand.addView(label("Approfondisci la parola mentre leggi…", scaledSp(12f), muted, false, 2))
+        header.addView(brand, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        if (entry != null) {
+            val copyBtn = TextView(this).apply {
+                text = "Copia definizione"
+                textSize = scaledSp(12f)
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(accent)
+                background = rounded(cardBg, 16, cardStroke, 1.5f)
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                lp.rightMargin = dp(8)
+                layoutParams = lp
+                setOnClickListener {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    val textToCopy = "${entry.word}: ${entry.definition}"
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Definizione", textToCopy))
+                    text = "✓ Copiato"
+                    setTextColor(Color.WHITE)
+                    background = rounded(successGreen, 16)
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        text = "Copia definizione"
+                        setTextColor(accent)
+                        background = rounded(cardBg, 16, cardStroke, 1.5f)
+                    }, 2000)
+                }
+            }
+            header.addView(copyBtn)
+        }
+
+        val close = TextView(this).apply {
+            text = "✕"
+            textSize = 17f
+            gravity = Gravity.CENTER
+            setTextColor(muted)
+            background = rounded(cardBg, 30, cardStroke, 1.5f)
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            contentDescription = "Chiudi"
+            setOnClickListener { closeLookupPopup() }
+        }
+        header.addView(close)
+        panel.addView(header)
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = false
+            clipToPadding = false
+            setPadding(0, dp(12), 0, dp(2))
+        }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        if (word.isBlank()) {
+            val emptyCard = sectionCard()
+            emptyCard.addView(label("Nessuna parola copiata", scaledSp(20f), ink, true, 0))
+            emptyCard.addView(label("Copia prima una parola in un'app, poi tocca l'icona blu del dizionario.", scaledSp(14f), muted, false, 8))
+            body.addView(emptyCard)
+        } else {
+            val wordCard = sectionCard()
+            val displayWord = (entry?.word ?: word).replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+
+            val wordHeaderRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val wordTitleView = label(displayWord, scaledSp(26f), ink, true, 0)
+            wordHeaderRow.addView(wordTitleView, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            wordHeaderRow.addView(listenButton(lookupTarget))
+            wordCard.addView(wordHeaderRow)
+
+            if (entry != null && entry.word.lowercase() != word.lowercase()) {
+                wordCard.addView(label("Forma cercata: $word", scaledSp(12f), muted, false, 2))
+            }
+            if (entry?.pos?.isNotBlank() == true) {
+                val badge = TextView(this).apply {
+                    text = entry.pos
+                    textSize = scaledSp(12f)
+                    setTextColor(accent)
+                    setTypeface(typeface, Typeface.BOLD)
+                    background = rounded(soft, 8)
+                    setPadding(dp(10), dp(4), dp(10), dp(4))
+                    val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    lp.topMargin = dp(6)
+                    layoutParams = lp
+                }
+                wordCard.addView(badge)
+            }
+            body.addView(wordCard)
+
+            if (entry != null) {
+                val definitionCard = sectionCard()
+                definitionCard.addView(label("SIGNIFICATO", scaledSp(10f), accent, true, 0))
+                definitionCard.addView(label(entry.definition, scaledSp(16f), ink, false, 7))
+                body.addView(definitionCard)
+
+                val synonymsCard = sectionCard()
+                synonymsCard.addView(label("SINONIMI E TERMINI AFFINI (TOCCA PER CERCARE)", scaledSp(10f), accent, true, 0))
+                if (entry.synonyms.isNotEmpty()) {
+                    val synWrap = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setPadding(0, dp(6), 0, 0)
+                    }
+                    entry.synonyms.distinct().take(15).chunked(3).forEach { rowItems ->
+                        val row = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            setPadding(0, dp(3), 0, dp(3))
+                        }
+                        rowItems.forEach { syn ->
+                            val chip = TextView(this).apply {
+                                text = syn
+                                textSize = scaledSp(13f)
+                                setTextColor(ink)
+                                background = rounded(soft, 10, cardStroke, 1.2f)
+                                setPadding(dp(10), dp(6), dp(10), dp(6))
+                                val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                                lp.rightMargin = dp(6)
+                                layoutParams = lp
+                                setOnClickListener { showLookupPopup(syn) }
+                            }
+                            row.addView(chip)
+                        }
+                        synWrap.addView(row)
+                    }
+                    synonymsCard.addView(synWrap)
+                } else {
+                    synonymsCard.addView(label("Nessun sinonimo disponibile per questa voce.", scaledSp(14f), muted, false, 6))
+                }
+                body.addView(synonymsCard)
+
+                if (entry.examples.isNotEmpty()) {
+                    val examplesCard = sectionCard()
+                    examplesCard.addView(label(if (entry.examples.size == 1) "ESEMPIO" else "ESEMPI", scaledSp(10f), accent, true, 0))
+                    entry.examples.take(3).forEachIndexed { index, example ->
+                        examplesCard.addView(label("“$example”", scaledSp(14f), ink, false, if (index == 0) 6 else 10))
+                    }
+                    body.addView(examplesCard)
+                }
+
+                if (entry.encyclopedia.isNotBlank()) {
+                    val infoCard = sectionCard()
+                    val cardTitle = if (entry.hasEtymology) "PRONUNCIA ED ETIMOLOGIA" else "PRONUNCIA"
+                    val infoHeader = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    infoHeader.addView(
+                        label(cardTitle, scaledSp(10f), accent, true, 0),
+                        LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                    )
+                    infoHeader.addView(listenButton(entry.word))
+                    infoCard.addView(infoHeader)
+                    infoCard.addView(label(entry.encyclopedia, scaledSp(13f), muted, false, 6))
+                    body.addView(infoCard)
+                }
+            } else {
+                val missingCard = sectionCard()
+                missingCard.addView(label("Voce non presente nel dizionario offline", scaledSp(14f), ink, true, 0))
+                missingCard.addView(label("Puoi comunque cercarla direttamente nelle fonti online qui sotto.", scaledSp(13f), muted, false, 5))
+                body.addView(missingCard)
+            }
+
+            val sourcesCard = sectionCard()
+            sourcesCard.addView(label("APPROFONDISCI ONLINE", scaledSp(10f), accent, true, 0))
+
+            val encoded = Uri.encode(lookupTarget)
+            val dark = isDarkMode()
+
+            sourcesCard.addView(
+                sourceRow(
+                    title = "Google",
+                    subtitle = "Cerca significato e dizionari online",
+                    mark = "G",
+                    badgeBg = if (dark) Color.parseColor("#1E3A5F") else Color.parseColor("#E3F2FD"),
+                    badgeText = if (dark) Color.parseColor("#90CAF9") else Color.parseColor("#1565C0")
+                ) {
+                    openWeb("https://www.google.com/search?q=" + Uri.encode("$lookupTarget significato"))
+                }
+            )
+            sourcesCard.addView(
+                sourceRow(
+                    title = "JW.ORG",
+                    subtitle = "Cerca direttamente sul sito ufficiale",
+                    mark = "JW",
+                    badgeBg = if (dark) Color.parseColor("#283059") else Color.parseColor("#E8EAF6"),
+                    badgeText = if (dark) Color.parseColor("#9FA8DA") else Color.parseColor("#283593")
+                ) {
+                    openWeb("https://www.jw.org/it/cerca/?q=$encoded")
+                }
+            )
+            sourcesCard.addView(
+                sourceRow(
+                    title = "Biblioteca Online",
+                    subtitle = "Cerca nelle pubblicazioni su wol.jw.org",
+                    mark = "WOL",
+                    badgeBg = if (dark) Color.parseColor("#4A3B18") else Color.parseColor("#FFF8E1"),
+                    badgeText = if (dark) Color.parseColor("#FFE082") else Color.parseColor("#B27B00")
+                ) {
+                    openWeb("https://wol.jw.org/it/wol/s/r6/lp-i?q=$encoded")
+                }
+            )
+
+            body.addView(sourcesCard)
+        }
+
+        scroll.addView(body)
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.66f).toInt().coerceAtMost(dp(520))
+        panel.addView(scroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, maxHeight
+        ))
+
+        val width = (resources.displayMetrics.widthPixels * 0.92f).toInt().coerceAtMost(dp(580))
+        val panelLp = FrameLayout.LayoutParams(width, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        backdrop.addView(panel, panelLp)
+        popupBackdrop = backdrop
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+            PixelFormat.TRANSLUCENT
+        )
+        try {
+            windowManager?.addView(backdrop, params)
+        } catch (_: Exception) {
+            popupBackdrop = null
+            bubble?.visibility = View.VISIBLE
+        }
+    }
+
+    private fun sectionCard(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(14), dp(12), dp(14), dp(12))
+        background = rounded(cardBg, 16, cardStroke, 1.5f)
+        val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        lp.bottomMargin = dp(9)
+        layoutParams = lp
+    }
+
+    private fun label(value: String, size: Float, color: Int, bold: Boolean, top: Int): TextView =
+        TextView(this).apply {
+            text = value
+            textSize = size
+            setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+            includeFontPadding = true
+            setPadding(0, dp(top), 0, 0)
+            setLineSpacing(dp(2).toFloat(), 1f)
+        }
+
+    private fun sourceRow(
+        title: String,
+        subtitle: String,
+        mark: String,
+        badgeBg: Int,
+        badgeText: Int,
+        action: () -> Unit
+    ): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(8), dp(2), dp(8))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { action() }
+        }
+        val icon = TextView(this).apply {
+            text = mark
+            textSize = 12f
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            setTextColor(badgeText)
+            background = rounded(badgeBg, 11, badgeText, 1f)
+        }
+        row.addView(icon, LinearLayout.LayoutParams(dp(40), dp(40)))
+        val texts = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), 0, 0, 0)
+            addView(label(title, scaledSp(14f), ink, true, 0))
+            addView(label(subtitle, scaledSp(11f), muted, false, 2))
+        }
+        row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(TextView(this).apply {
+            text = "↗"
+            textSize = 17f
+            setTextColor(muted)
+        })
+        return row
+    }
+
+    private fun openWeb(url: String) {
+        try {
+            closeLookupPopup()
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(this, "Nessun browser disponibile per aprire il collegamento.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun rounded(color: Int, radiusDp: Int, stroke: Int? = null, strokeWidthDp: Float = 1f): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp).toFloat()
+            if (stroke != null) {
+                val px = (strokeWidthDp * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+                setStroke(px, stroke)
+            }
+        }
+
+    private fun closeLookupPopup() {
+        tts?.stop()
+        popupBackdrop?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        popupBackdrop = null
+        bubble?.visibility = View.VISIBLE
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL_ID, "Dizionario Popup", NotificationManager.IMPORTANCE_LOW)
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
+    }
+
+    override fun onDestroy() {
+        tts?.stop()
+        tts?.shutdown()
+        tts = null
+        popupBackdrop?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        dismissZone?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        bubble?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
+        popupBackdrop = null
+        dismissZone = null
+        bubble = null
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    companion object {
+        const val ACTION_SHOW_LOOKUP = "it.francesco.dizionariopopup.SHOW_LOOKUP"
+        const val ACTION_STOP_SERVICE = "it.francesco.dizionariopopup.STOP_SERVICE"
+        const val EXTRA_COPIED_TEXT = "copied_text"
+        private const val CHANNEL_ID = "dictionary_floating"
+        private const val NOTIFICATION_ID = 7101
+        private const val PREFS = "floating_button_settings"
+    }
+}

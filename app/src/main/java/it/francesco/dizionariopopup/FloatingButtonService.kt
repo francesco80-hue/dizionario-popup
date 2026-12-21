@@ -235,7 +235,7 @@ class FloatingButtonService : Service() {
     }
 
     private fun showLookupPopup(copied: String) {
-        val word = copied.split(Regex("\s+")).firstOrNull().orEmpty()
+        val word = copied.split(Regex("""\s+""")).firstOrNull().orEmpty()
             .trim(' ', '.', ',', ';', ':', '!', '?', '“', '”', '"', '(', ')', '[', ']')
         val entry = if (word.isNotBlank()) Dictionary.find(this, word) else null
         val lookupTarget = entry?.word ?: word
@@ -248,7 +248,6 @@ class FloatingButtonService : Service() {
         dismissZone?.visibility = View.GONE
         popupBackdrop?.let { try { windowManager?.removeView(it) } catch (_: Exception) {} }
 
-        // Sfondo trasparente cliccabile: toccando fuori dalla card il popup si chiude!
         val backdrop = FrameLayout(this).apply {
             setBackgroundColor(Color.argb(115, 0, 0, 0))
             setOnClickListener { closeLookupPopup() }
@@ -410,7 +409,6 @@ class FloatingButtonService : Service() {
                 body.addView(missingCard)
             }
 
-            // Solo 3 fonti dirette: Google, JW.ORG (/it/cerca/?q=), Biblioteca Online (WOL)
             val sourcesCard = sectionCard()
             sourcesCard.addView(label("APPROFONDISCI ONLINE", 10f, accent, true, 0))
 

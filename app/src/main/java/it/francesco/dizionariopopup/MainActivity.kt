@@ -6,10 +6,12 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -21,10 +23,12 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 
@@ -56,37 +60,69 @@ class MainActivity : ComponentActivity() {
         AppUpdater.checkForUpdate(this, manual = false)
 
         setContent {
-            val dark = isSystemInDarkTheme()
+            var themePref by remember { mutableStateOf(AppPrefs.getTheme(this)) }
+            var textSizePref by remember { mutableStateOf(AppPrefs.getTextSize(this)) }
+            var closeOutsidePref by remember { mutableStateOf(AppPrefs.getCloseOnOutsideTouch(this)) }
+            var settingsExpanded by remember { mutableStateOf(false) }
+
+            val systemDark = isSystemInDarkTheme()
+            val dark = when (themePref) {
+                AppPrefs.THEME_DARK -> true
+                AppPrefs.THEME_LIGHT -> false
+                else -> systemDark
+            }
+
             val colors = if (dark) {
                 darkColorScheme(
-                    primary = Color(0xFF60A5FA),
-                    background = Color(0xFF0F172A),
-                    surface = Color(0xFF1E293B),
-                    surfaceVariant = Color(0xFF24344A)
+                    primary = Color(0xFF7DD3FC),
+                    background = Color(0xFF0E1525),
+                    surface = Color(0xFF1A2438),
+                    surfaceVariant = Color(0xFF25334D),
+                    onSurface = Color(0xFFF1F5F9),
+                    onSurfaceVariant = Color(0xFFA8B8D0)
                 )
             } else {
                 lightColorScheme(
                     primary = Color(0xFF114A82),
-                    background = Color(0xFFF8FAFC),
+                    background = Color(0xFFF7FAFF),
                     surface = Color(0xFFFFFFFF),
-                    surfaceVariant = Color(0xFFEFF6FF)
+                    surfaceVariant = Color(0xFFE8F1FC),
+                    onSurface = Color(0xFF1E293B),
+                    onSurfaceVariant = Color(0xFF475569)
                 )
             }
 
+            // Palette pastello per i riquadri principali
+            val skyCardBg = if (dark) Color(0xFF16283E) else Color(0xFFEAF3FF)
+            val skyCardBorder = if (dark) Color(0xFF2B4C75) else Color(0xFFBFDBFE)
+            val skyAccent = if (dark) Color(0xFF7DD3FC) else Color(0xFF1D4ED8)
+
+            val mintCardBg = if (dark) Color(0xFF132E26) else Color(0xFFEAF8F1)
+            val mintCardBorder = if (dark) Color(0xFF245747) else Color(0xFFA7F3D0)
+            val mintAccent = if (dark) Color(0xFF6EE7B7) else Color(0xFF047857)
+
+            val amberCardBg = if (dark) Color(0xFF2F2516) else Color(0xFFFEF6E7)
+            val amberCardBorder = if (dark) Color(0xFF5C4726) else Color(0xFFFDE68A)
+            val amberAccent = if (dark) Color(0xFFFCD34D) else Color(0xFFB45309)
+
+            val lavenderCardBg = if (dark) Color(0xFF231D38) else Color(0xFFF3EEFF)
+            val lavenderCardBorder = if (dark) Color(0xFF43386B) else Color(0xFFDDD6FE)
+            val lavenderAccent = if (dark) Color(0xFFC4B5FD) else Color(0xFF5B21B6)
+
+            val neutralCardBg = if (dark) Color(0xFF1A2438) else Color(0xFFFFFFFF)
+            val neutralCardBorder = if (dark) Color(0xFF334155) else Color(0xFFCBD5E1)
+
             MaterialTheme(colorScheme = colors) {
                 val prefs = remember { getSharedPreferences("dictionary_update_settings", Context.MODE_PRIVATE) }
-                var wifiOnly by remember { mutableStateOf(prefs.getBoolean("wifi_only", true)) }
-                var installedVersion by remember {
-                    mutableStateOf(prefs.getString("installed_release_tag", "Aggiornato") ?: "Aggiornato")
-                }
                 var dictUpdateAvailable by remember { mutableStateOf(false) }
                 var appUpdateInfo by remember { mutableStateOf<AppReleaseInfo?>(null) }
+                var checkingUpdates by remember { mutableStateOf(false) }
 
                 var query by remember { mutableStateOf("") }
                 var history by remember { mutableStateOf(SearchHistory.getAll(this)) }
                 var copiedFeedback by remember { mutableStateOf(false) }
 
-                val result = remember(query, installedVersion) {
+                val result = remember(query) {
                     val found = Dictionary.find(this, query)
                     val toSave = found?.word ?: query.trim()
                     if (toSave.length >= 2) {
@@ -124,49 +160,122 @@ class MainActivity : ComponentActivity() {
                             Modifier
                                 .fillMaxSize()
                                 .verticalScroll(rememberScrollState())
-                                .padding(20.dp),
+                                .padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            // INTESTAZIONE
+                            Column(Modifier.fillMaxWidth()) {
+                                Text(
+                                    "DIZIONARIO POPUP",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    "Dizionario Popup",
+                                    style = MaterialTheme.typography.headlineMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    "Approfondisci la parola mentre leggi…",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+
+                            // 1. SUBITO IN CIMA: COME SI USA (Pastello Azzurro Cielo #EAF3FF)
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = skyCardBg,
+                                border = BorderStroke(1.5.dp, skyCardBorder),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(Modifier.weight(1f)) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        "DIZIONARIO POPUP",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.primary,
+                                        "COME SI USA",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = skyAccent,
                                         fontWeight = FontWeight.Bold
                                     )
-                                    Text("Dizionario Popup", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                                     Text(
-                                        "Approfondisci la parola mentre leggi…",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        "1. Attiva l'icona mobile qui sotto (se Android la blocca, usa il tasto "Sblocca permesso").",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        "2. Apri JW Library (o qualsiasi altra app di lettura) e tieni premuta una parola.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        "3. Tocca Copia nel menu che appare.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        "4. Tocca l'icona blu dell'app Dizionario Popup per vedere la definizione ed altri approfondimenti.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        "5. Tocca ✕ (oppure tocca fuori dalla finestra) per tornare alla lettura.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Spacer(Modifier.height(2.dp))
+                                    Text(
+                                        "Nota: puoi cercare anche selezionando una parola e scegliendo Dizionario Popup dal menu contestuale di Android, oppure usando la Ricerca di prova qui sotto.",
+                                        style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                val pendingApp = appUpdateInfo
-                                if (pendingApp != null) {
-                                    Button(
-                                        onClick = { AppUpdater.downloadAndInstall(this@MainActivity, pendingApp) },
-                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
-                                    ) {
-                                        Text("Aggiorna App (${pendingApp.versionName})")
-                                    }
-                                }
                             }
 
+                            // 2. RIQUADRI AFFIANCATI SU TABLET / IMPILATI SU SMARTPHONE
                             val bubbleCard: @Composable (Modifier) -> Unit = { mod ->
-                                ElevatedCard(shape = RoundedCornerShape(18.dp), modifier = mod) {
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = mintCardBg,
+                                    border = BorderStroke(1.5.dp, mintCardBorder),
+                                    modifier = mod
+                                ) {
                                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Text("PULSANTE MOBILE", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "PULSANTE MOBILE",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = mintAccent,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = if (serviceRunning) Color(0xFF16A34A) else mintAccent.copy(alpha = 0.14f)
+                                            ) {
+                                                Text(
+                                                    if (serviceRunning) "ATTIVO" else "SPENTO",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (serviceRunning) Color.White else mintAccent,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+
                                         Text(
-                                            if (!overlayGranted) "Concedi il permesso 'Mostra sopra altre app' per mostrare l'icona mobile."
-                                            else if (serviceRunning) "Icona mobile attiva sullo schermo. Trascinala su ✕ in basso per nasconderla."
-                                            else "Attiva l'icona mobile per cercare parole sopra le altre app.",
-                                            style = MaterialTheme.typography.bodySmall
+                                            if (!overlayGranted) {
+                                                "Concedi il permesso 'Mostra sopra altre app' per attivare l'icona mobile."
+                                            } else {
+                                                "Puoi nascondere l'icona mobile in 3 modi: dal tasto qui sotto, trascinandola su ✕ Nascondi in basso, oppure dal tasto Disattiva nella notifica."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
+
                                         Button(
                                             onClick = {
                                                 if (!Settings.canDrawOverlays(this@MainActivity)) {
@@ -179,13 +288,44 @@ class MainActivity : ComponentActivity() {
                                                     serviceRunning = true
                                                 }
                                             },
-                                            colors = if (serviceRunning) ButtonDefaults.outlinedButtonColors() else ButtonDefaults.buttonColors(),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = if (serviceRunning) Color(0xFF475569) else mintAccent,
+                                                contentColor = Color.White
+                                            ),
                                             modifier = Modifier.fillMaxWidth()
                                         ) {
                                             Text(
-                                                if (!overlayGranted) "Concedi permesso"
+                                                if (!overlayGranted) "Concedi permesso overlay"
                                                 else if (serviceRunning) "Disattiva icona mobile"
-                                                else "Attiva icona mobile"
+                                                else "Attiva icona mobile",
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+
+                                        if (!overlayGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            OutlinedButton(
+                                                onClick = {
+                                                    startActivity(
+                                                        Intent(
+                                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                            Uri.fromParts("package", packageName, null)
+                                                        )
+                                                    )
+                                                },
+                                                border = BorderStroke(1.dp, mintAccent),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    "Sblocca permesso (Android 13/14/15)",
+                                                    color = mintAccent,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            Text(
+                                                "Se l'opzione è in grigio: tocca Sblocca permesso → menu ⋮ in alto a destra → Consenti impostazioni con restrizioni.",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
@@ -193,52 +333,92 @@ class MainActivity : ComponentActivity() {
                             }
 
                             val updateCard: @Composable (Modifier) -> Unit = { mod ->
-                                ElevatedCard(shape = RoundedCornerShape(18.dp), modifier = mod) {
+                                Surface(
+                                    shape = RoundedCornerShape(18.dp),
+                                    color = amberCardBg,
+                                    border = BorderStroke(1.5.dp, amberCardBorder),
+                                    modifier = mod
+                                ) {
                                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("AGGIORNAMENTI", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                            Text(
-                                                "Controlla ora",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.clickable {
-                                                    DictionaryUpdater.checkManually(this@MainActivity, wifiOnly)
-                                                    AppUpdater.checkForUpdate(this@MainActivity, manual = true)
-                                                    installedVersion = prefs.getString("installed_release_tag", installedVersion) ?: installedVersion
-                                                    dictUpdateAvailable = false
-                                                }
-                                            )
-                                        }
                                         Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Text("Solo Wi-Fi", style = MaterialTheme.typography.bodySmall)
-                                            Switch(
-                                                checked = wifiOnly,
-                                                onCheckedChange = {
-                                                    wifiOnly = it
-                                                    prefs.edit().putBoolean("wifi_only", it).apply()
+                                            Text(
+                                                "AGGIORNAMENTI",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = amberAccent,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = amberAccent.copy(alpha = 0.14f)
+                                            ) {
+                                                Text(
+                                                    "App v${AppUpdater.currentVersionName(this@MainActivity)}",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = amberAccent,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+
+                                        val dictTag = prefs.getString("installed_release_tag", "") ?: ""
+                                        Text(
+                                            if (dictTag.isNotBlank()) "Dizionario offline pronto ($dictTag)"
+                                            else "Dizionario offline integrato e pronto",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+
+                                        OutlinedButton(
+                                            onClick = {
+                                                checkingUpdates = true
+                                                DictionaryUpdater.checkManually(this@MainActivity, wifiOnly = false)
+                                                AppUpdater.checkForUpdate(this@MainActivity, manual = true)
+                                                AppUpdater.fetchLatestRelease(this@MainActivity) { release ->
+                                                    appUpdateInfo = release
+                                                    checkingUpdates = false
                                                 }
+                                                DictionaryUpdater.hasRemoteUpdate(this@MainActivity) { hasNew ->
+                                                    dictUpdateAvailable = hasNew
+                                                }
+                                            },
+                                            border = BorderStroke(1.dp, amberAccent),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text(
+                                                if (checkingUpdates) "Verifica in corso…" else "Controlla ora",
+                                                color = amberAccent,
+                                                fontWeight = FontWeight.Bold
                                             )
                                         }
-                                        if (dictUpdateAvailable) {
+
+                                        val pendingApp = appUpdateInfo
+                                        if (pendingApp != null || dictUpdateAvailable) {
                                             Button(
                                                 onClick = {
-                                                    DictionaryUpdater.checkManually(this@MainActivity, wifiOnly)
-                                                    dictUpdateAvailable = false
+                                                    if (pendingApp != null) {
+                                                        AppUpdater.downloadAndInstall(this@MainActivity, pendingApp)
+                                                    } else if (dictUpdateAvailable) {
+                                                        DictionaryUpdater.checkManually(this@MainActivity, wifiOnly = false)
+                                                        dictUpdateAvailable = false
+                                                    }
                                                 },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = Color(0xFF16A34A),
+                                                    contentColor = Color.White
+                                                ),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
-                                                Text("Nuovo dizionario disponibile — Aggiorna")
+                                                Text(
+                                                    if (pendingApp != null) "Aggiorna ora (App v${pendingApp.versionName})"
+                                                    else "Aggiorna ora (Nuovo dizionario)",
+                                                    fontWeight = FontWeight.Bold
+                                                )
                                             }
-                                        } else {
-                                            Text(
-                                                "Dizionario offline pronto (v. ${AppUpdater.currentVersionName(this@MainActivity)})",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
                                         }
                                     }
                                 }
@@ -254,24 +434,49 @@ class MainActivity : ComponentActivity() {
                                 updateCard(Modifier.fillMaxWidth())
                             }
 
-                            ElevatedCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
+                            // 3. RICERCA DI PROVA (Pastello Lavanda #F3EEFF)
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = lavenderCardBg,
+                                border = BorderStroke(1.5.dp, lavenderCardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text("RICERCA RAPIDA", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        "RICERCA DI PROVA",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = lavenderAccent,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                     OutlinedTextField(
                                         value = query,
                                         onValueChange = { query = it },
-                                        label = { Text("Cerca una parola") },
+                                        label = { Text("Scrivi una parola da cercare…") },
                                         singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = neutralCardBg,
+                                            unfocusedContainerColor = neutralCardBg,
+                                            focusedBorderColor = lavenderAccent
+                                        ),
                                         modifier = Modifier.fillMaxWidth()
                                     )
 
                                     if (history.isNotEmpty()) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text("Ultime parole cercate:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Row(
+                                            Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                "Ultime 5 parole cercate:",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
                                             Text(
                                                 "Cancella",
                                                 style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.primary,
+                                                color = lavenderAccent,
+                                                fontWeight = FontWeight.Bold,
                                                 modifier = Modifier.clickable {
                                                     SearchHistory.clear(this@MainActivity)
                                                     history = emptyList()
@@ -279,137 +484,277 @@ class MainActivity : ComponentActivity() {
                                             )
                                         }
                                         @OptIn(ExperimentalLayoutApi::class)
-                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            history.forEach { item ->
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            history.take(5).forEach { item ->
                                                 Surface(
-                                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = neutralCardBg,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.dp, lavenderCardBorder),
                                                     modifier = Modifier.clickable { query = item }
                                                 ) {
-                                                    Text(item, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), style = MaterialTheme.typography.bodySmall)
+                                                    Text(
+                                                        item,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
                                                 }
                                             }
                                         }
                                     }
 
                                     if (result != null) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                            Text(result.word, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                                            OutlinedButton(
-                                                onClick = {
-                                                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                                                    clipboard.setPrimaryClip(ClipData.newPlainText("Definizione", "${result.word}: ${result.definition}"))
-                                                    copiedFeedback = true
-                                                },
-                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                            ) {
-                                                Text(if (copiedFeedback) "✓ Copiato" else "Copia definizione", style = MaterialTheme.typography.labelSmall)
-                                            }
-                                        }
-
-                                        if (result.pos.isNotBlank()) {
-                                            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
-                                                Text(
-                                                    result.pos,
-                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    color = MaterialTheme.colorScheme.primary,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                        }
-                                        Text(result.definition, style = MaterialTheme.typography.bodyMedium)
-
-                                        if (result.synonyms.isNotEmpty()) {
-                                            Text("Sinonimi e termini affini:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                            @OptIn(ExperimentalLayoutApi::class)
-                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                result.synonyms.distinct().take(15).forEach { syn ->
-                                                    Surface(
-                                                        color = MaterialTheme.colorScheme.surfaceVariant,
-                                                        shape = RoundedCornerShape(8.dp),
-                                                        modifier = Modifier.clickable { query = syn }
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = neutralCardBg,
+                                            border = BorderStroke(1.dp, lavenderCardBorder),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        result.word,
+                                                        style = MaterialTheme.typography.headlineSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Button(
+                                                        onClick = {
+                                                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                                                            clipboard.setPrimaryClip(ClipData.newPlainText("Definizione", "${result.word}: ${result.definition}"))
+                                                            copiedFeedback = true
+                                                        },
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = if (copiedFeedback) Color(0xFF16A34A) else lavenderCardBg,
+                                                            contentColor = if (copiedFeedback) Color.White else lavenderAccent
+                                                        ),
+                                                        border = if (copiedFeedback) null else BorderStroke(1.dp, lavenderCardBorder),
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                                                     ) {
-                                                        Text(syn, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
+                                                        Text(
+                                                            if (copiedFeedback) "✓ Copiato" else "Copia definizione",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
                                                     }
+                                                }
+
+                                                if (result.pos.isNotBlank()) {
+                                                    Surface(color = lavenderCardBg, shape = RoundedCornerShape(8.dp)) {
+                                                        Text(
+                                                            result.pos,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = lavenderAccent,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                                Text(result.definition, style = MaterialTheme.typography.bodyMedium)
+
+                                                if (result.synonyms.isNotEmpty()) {
+                                                    Text("Sinonimi e termini affini:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                    @OptIn(ExperimentalLayoutApi::class)
+                                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        result.synonyms.distinct().take(15).forEach { syn ->
+                                                            Surface(
+                                                                color = lavenderCardBg,
+                                                                shape = RoundedCornerShape(8.dp),
+                                                                modifier = Modifier.clickable { query = syn }
+                                                            ) {
+                                                                Text(syn, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                if (result.examples.isNotEmpty()) {
+                                                    Text("Esempi:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                    result.examples.take(3).forEach { Text("“$it”", style = MaterialTheme.typography.bodySmall) }
+                                                }
+
+                                                if (result.encyclopedia.isNotBlank()) {
+                                                    HorizontalDivider()
+                                                    Text(result.encyclopedia, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                 }
                                             }
                                         }
-
-                                        if (result.examples.isNotEmpty()) {
-                                            Text("Esempi:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                            result.examples.take(3).forEach { Text("“$it”", style = MaterialTheme.typography.bodySmall) }
-                                        }
-
-                                        if (result.encyclopedia.isNotBlank()) {
-                                            HorizontalDivider()
-                                            Text(result.encyclopedia, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                        }
                                     } else if (query.isNotBlank()) {
-                                        Text("Nessun risultato offline. Puoi cercarla online qui sotto.", style = MaterialTheme.typography.bodySmall)
+                                        Text(
+                                            "Nessun risultato offline. Puoi cercarla online qui sotto.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
 
-                                    val searchTerm = result?.word ?: query.trim()
-                                    if (searchTerm.isNotBlank()) {
-                                        val encoded = Uri.encode(searchTerm)
-                                        HorizontalDivider()
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedButton(
-                                                onClick = { openUrl("https://www.google.com/search?q=" + Uri.encode("$searchTerm significato")) },
-                                                modifier = Modifier.weight(1f)
-                                            ) { Text("Google") }
-                                            Button(
-                                                onClick = { openUrl("https://www.jw.org/it/cerca/?q=$encoded") },
-                                                modifier = Modifier.weight(1f)
-                                            ) { Text("JW.ORG") }
-                                            OutlinedButton(
-                                                onClick = { openUrl("https://wol.jw.org/it/wol/s/r6/lp-i?q=$encoded") },
-                                                modifier = Modifier.weight(1f)
-                                            ) { Text("Biblioteca") }
+                                    val searchTerm = (result?.word ?: query.trim()).ifBlank { "parola" }
+                                    val encoded = Uri.encode(searchTerm)
+                                    HorizontalDivider(color = lavenderCardBorder)
+                                    Text(
+                                        if (query.isBlank()) "APPROFONDISCI ONLINE (ESEMPIO)" else "APPROFONDISCI ONLINE: "$searchTerm"",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = lavenderAccent,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        SourcePillButton(
+                                            mark = "G",
+                                            label = "Google",
+                                            badgeBg = if (dark) Color(0xFF1E3A5F) else Color(0xFFE3F2FD),
+                                            badgeText = if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0),
+                                            cardBg = neutralCardBg,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            openUrl("https://www.google.com/search?q=" + Uri.encode("$searchTerm significato"))
+                                        }
+                                        SourcePillButton(
+                                            mark = "JW",
+                                            label = "JW.ORG",
+                                            badgeBg = if (dark) Color(0xFF283059) else Color(0xFFE8EAF6),
+                                            badgeText = if (dark) Color(0xFF9FA8DA) else Color(0xFF283593),
+                                            cardBg = neutralCardBg,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            openUrl("https://www.jw.org/it/cerca/?q=$encoded")
+                                        }
+                                        SourcePillButton(
+                                            mark = "WOL",
+                                            label = "Biblioteca",
+                                            badgeBg = if (dark) Color(0xFF4A3B18) else Color(0xFFFFF8E1),
+                                            badgeText = if (dark) Color(0xFFFFE082) else Color(0xFFB27B00),
+                                            cardBg = neutralCardBg,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            openUrl("https://wol.jw.org/it/wol/s/r6/lp-i?q=$encoded")
                                         }
                                     }
                                 }
                             }
 
-                            ElevatedCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("COME SI USA", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                    Text("1. In JW Library (e in altre app), tieni premuta la parola che vuoi cercare.", style = MaterialTheme.typography.bodySmall)
-                                    Text("2. Tocca Copia nel menu.", style = MaterialTheme.typography.bodySmall)
-                                    Text("3. Tocca l'icona blu dell'app Dizionario Popup per vedere la definizione ed altri approfondimenti.", style = MaterialTheme.typography.bodySmall)
-                                    Text("4. Tocca ✕ (oppure tocca fuori dalla finestra) per tornare alla lettura.", style = MaterialTheme.typography.bodySmall)
+                            // 4. SEZIONE DISCRETA IMPOSTAZIONI (Espandibile, chiusa all'apertura)
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = neutralCardBg,
+                                border = BorderStroke(1.dp, neutralCardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable { settingsExpanded = !settingsExpanded },
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "IMPOSTAZIONI",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            if (settingsExpanded) "▲" else "▼",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+
+                                    if (settingsExpanded) {
+                                        HorizontalDivider(color = neutralCardBorder)
+
+                                        Text("Tema di lettura", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OptionChip("Sistema", themePref == AppPrefs.THEME_SYSTEM, Modifier.weight(1f)) {
+                                                themePref = AppPrefs.THEME_SYSTEM
+                                                AppPrefs.setTheme(this@MainActivity, AppPrefs.THEME_SYSTEM)
+                                            }
+                                            OptionChip("Chiaro", themePref == AppPrefs.THEME_LIGHT, Modifier.weight(1f)) {
+                                                themePref = AppPrefs.THEME_LIGHT
+                                                AppPrefs.setTheme(this@MainActivity, AppPrefs.THEME_LIGHT)
+                                            }
+                                            OptionChip("Scuro", themePref == AppPrefs.THEME_DARK, Modifier.weight(1f)) {
+                                                themePref = AppPrefs.THEME_DARK
+                                                AppPrefs.setTheme(this@MainActivity, AppPrefs.THEME_DARK)
+                                            }
+                                        }
+
+                                        Text("Dimensione testo popup", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OptionChip("Normale", textSizePref == AppPrefs.TEXT_NORMAL, Modifier.weight(1f)) {
+                                                textSizePref = AppPrefs.TEXT_NORMAL
+                                                AppPrefs.setTextSize(this@MainActivity, AppPrefs.TEXT_NORMAL)
+                                            }
+                                            OptionChip("Grande", textSizePref == AppPrefs.TEXT_LARGE, Modifier.weight(1f)) {
+                                                textSizePref = AppPrefs.TEXT_LARGE
+                                                AppPrefs.setTextSize(this@MainActivity, AppPrefs.TEXT_LARGE)
+                                            }
+                                        }
+
+                                        Text("Chiusura al tocco esterno", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            OptionChip("Sì (tocco fuori)", closeOutsidePref, Modifier.weight(1f)) {
+                                                closeOutsidePref = true
+                                                AppPrefs.setCloseOnOutsideTouch(this@MainActivity, true)
+                                            }
+                                            OptionChip("No (solo ✕)", !closeOutsidePref, Modifier.weight(1f)) {
+                                                closeOutsidePref = false
+                                                AppPrefs.setCloseOnOutsideTouch(this@MainActivity, false)
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
+                            // 5. NOTE LEGALI / TRASPARENZA
+                            Text(
+                                "I dati offline provengono da Wikizionario (licenza libera CC BY-SA). I link esterni aprono i siti ufficiali nel browser senza copiare contenuti protetti.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+
+                            // 6. BADGE PROMOZIONALE COMPATTO ALLINEATO IN BASSO A DESTRA
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                horizontalArrangement = Arrangement.End
                             ) {
-                                Text(
-                                    "Dati offline: Wikizionario (CC BY-SA). Link esterni a siti ufficiali nel browser.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f).padding(end = 12.dp)
-                                )
                                 Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = Color(0xFF114A82),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = neutralCardBg,
+                                    border = BorderStroke(1.5.dp, if (dark) Color(0xFF475569) else Color(0xFF114A82)),
                                     modifier = Modifier.clickable { openUrl("https://t.me/jwnotizie") }
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(9.dp)
                                     ) {
                                         Image(
                                             painter = painterResource(id = R.drawable.logo_jwnotizie),
                                             contentDescription = "JW Notizie",
-                                            modifier = Modifier.size(30.dp)
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(RoundedCornerShape(6.dp))
                                         )
                                         Column {
-                                            Text("Offerto da", style = MaterialTheme.typography.labelSmall, color = Color(0xFFE5C158))
-                                            Text("JW Notizie", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                                            Text(
+                                                "Un progetto di JW Notizie",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                            Text(
+                                                "Scopri il canale ↗",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                fontWeight = FontWeight.Bold
+                                            )
                                         }
                                     }
                                 }
@@ -425,5 +770,72 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         overlayGranted = Settings.canDrawOverlays(this)
         serviceRunning = isFloatingServiceActive()
+    }
+}
+
+@Composable
+private fun OptionChip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+        modifier = modifier.clickable { onClick() }
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp)
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourcePillButton(
+    mark: String,
+    label: String,
+    badgeBg: Color,
+    badgeText: Color,
+    cardBg: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = cardBg,
+        border = BorderStroke(1.dp, badgeText.copy(alpha = 0.4f)),
+        modifier = modifier.clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(7.dp),
+                color = badgeBg,
+                modifier = Modifier.size(26.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(mark, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = badgeText)
+                }
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1
+            )
+        }
     }
 }

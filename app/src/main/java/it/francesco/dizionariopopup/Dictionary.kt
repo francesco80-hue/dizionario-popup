@@ -15,10 +15,19 @@ data class Entry(
     val examples: List<String>,
     val encyclopedia: String,
     val aliases: List<String> = emptyList()
-)
+) {
+    val hasEtymology: Boolean
+        get() = encyclopedia.contains("Etimologia", ignoreCase = true) ||
+                encyclopedia.contains("Origine", ignoreCase = true) ||
+                encyclopedia.contains("Deriva", ignoreCase = true) ||
+                encyclopedia.contains("Dal latino", ignoreCase = true) ||
+                encyclopedia.contains("Dal greco", ignoreCase = true)
+}
 
 object Dictionary {
     private const val DATABASE_NAME = "dictionary.db"
+    private const val MISSING_DEF_REPLACEMENT =
+        "Definizione non ancora presente nel database offline. Consulta i sinonimi o approfondisci online qui sotto."
 
     @Synchronized
     fun find(context: Context, query: String): Entry? {
@@ -71,13 +80,24 @@ object Dictionary {
     private fun findByKey(database: SQLiteDatabase, sql: String, key: String): Entry? {
         database.rawQuery(sql, arrayOf(key)).use { cursor ->
             if (!cursor.moveToFirst()) return null
+            val rawDef = cursor.getString(3).orEmpty()
+            val cleanDef = if (rawDef.contains("definizione mancante", ignoreCase = true)) {
+                MISSING_DEF_REPLACEMENT
+            } else {
+                rawDef
+            }
+            val rawEnc = cursor.getString(6).orEmpty()
+            val cleanEnc = rawEnc.replace(
+                Regex("""(?i)\bPronuncia\s*:"""),
+                "Trascrizione fonetica (IPA):"
+            )
             return Entry(
                 word = cursor.getString(1),
                 pos = cursor.getString(2),
-                definition = cursor.getString(3),
+                definition = cleanDef,
                 synonyms = parseList(cursor.getString(4)),
                 examples = parseList(cursor.getString(5)),
-                encyclopedia = cursor.getString(6),
+                encyclopedia = cleanEnc,
                 aliases = emptyList()
             )
         }

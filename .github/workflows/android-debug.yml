@@ -33,7 +33,13 @@ jobs:
           git pull --rebase -X theirs origin main || true
           mkdir -p updates
           gzip -c app/src/main/assets/dictionary.db > updates/dictionary.db.gz
-          python3 -c 'import json, os; json.dump({"version": os.environ["GITHUB_RUN_NUMBER"], "url": "https://raw.githubusercontent.com/" + os.environ["GITHUB_REPOSITORY"] + "/main/updates/dictionary.db.gz"}, open("updates/dictionary-manifest.json", "w"), indent=2)'
+          cat > updates/dictionary-manifest.json << 'EOF'
+          {
+            "version": "__RUN_NUMBER__",
+            "url": "https://raw.githubusercontent.com/__REPO__/main/updates/dictionary.db.gz"
+          }
+          EOF
+          sed -i "s/__RUN_NUMBER__/${GITHUB_RUN_NUMBER}/g; s|__REPO__|${GITHUB_REPOSITORY}|g" updates/dictionary-manifest.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add updates/dictionary.db.gz updates/dictionary-manifest.json
@@ -99,8 +105,15 @@ jobs:
           git fetch origin main
           git rebase -X ours origin/main || git rebase --abort || true
           mkdir -p updates
-          export VERSION_CODE VERSION_NAME TAG
-          python3 -c 'import json, os; json.dump({"versionCode": int(os.environ["VERSION_CODE"]), "versionName": os.environ["VERSION_NAME"], "apkUrl": "https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/releases/download/" + os.environ["TAG"] + "/DizionarioPopup.apk", "notes": "Nuova versione " + os.environ["VERSION_NAME"] + " disponibile: pronuncia audio offline, schermata riorganizzata e voci piu chiare."}, open("updates/app-manifest.json", "w"), indent=2)'
+          cat > updates/app-manifest.json << 'EOF'
+          {
+            "versionCode": __VCODE__,
+            "versionName": "__VNAME__",
+            "apkUrl": "https://github.com/__REPO__/releases/download/__TAG__/DizionarioPopup.apk",
+            "notes": "Nuova versione __VNAME__ disponibile: pronuncia audio offline, schermata riorganizzata e voci piu chiare."
+          }
+          EOF
+          sed -i "s/__VCODE__/${VERSION_CODE}/g; s/__VNAME__/${VERSION_NAME}/g; s|__REPO__|${GITHUB_REPOSITORY}|g; s/__TAG__/${TAG}/g" updates/app-manifest.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add updates/app-manifest.json

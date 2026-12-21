@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(prefs.getString("installed_release_tag", "Aggiornato") ?: "Aggiornato")
                 }
                 var dictUpdateAvailable by remember { mutableStateOf(false) }
-                var appUpdateInfo by remember { mutableStateOf<AppUpdater.ReleaseInfo?>(null) }
+                var appUpdateInfo by remember { mutableStateOf<AppReleaseInfo?>(null) }
 
                 var query by remember { mutableStateOf("") }
                 var history by remember { mutableStateOf(SearchHistory.getAll(this)) }
@@ -127,7 +127,6 @@ class MainActivity : ComponentActivity() {
                                 .padding(20.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            // Intestazione snella
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -147,17 +146,17 @@ class MainActivity : ComponentActivity() {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (appUpdateInfo != null) {
+                                val pendingApp = appUpdateInfo
+                                if (pendingApp != null) {
                                     Button(
-                                        onClick = { AppUpdater.downloadAndInstall(this@MainActivity, appUpdateInfo!!) },
+                                        onClick = { AppUpdater.downloadAndInstall(this@MainActivity, pendingApp) },
                                         colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF16A34A))
                                     ) {
-                                        Text("Aggiorna App (${appUpdateInfo!!.versionName})")
+                                        Text("Aggiorna App (${pendingApp.versionName})")
                                     }
                                 }
                             }
 
-                            // Card Pulsante Mobile + Card Aggiornamenti (affiancate su Tablet!)
                             val bubbleCard: @Composable (Modifier) -> Unit = { mod ->
                                 ElevatedCard(shape = RoundedCornerShape(18.dp), modifier = mod) {
                                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -236,7 +235,7 @@ class MainActivity : ComponentActivity() {
                                             }
                                         } else {
                                             Text(
-                                                "Dizionario offline pronto (v. ${BuildConfig.VERSION_NAME})",
+                                                "Dizionario offline pronto (v. ${AppUpdater.currentVersionName(this@MainActivity)})",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -255,7 +254,6 @@ class MainActivity : ComponentActivity() {
                                 updateCard(Modifier.fillMaxWidth())
                             }
 
-                            // Ricerca rapida + Ultime 5 parole cercate
                             ElevatedCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Text("RICERCA RAPIDA", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -373,7 +371,6 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            // Guida rapida
                             ElevatedCard(shape = RoundedCornerShape(18.dp), modifier = Modifier.fillMaxWidth()) {
                                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text("COME SI USA", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
@@ -384,15 +381,13 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            // Footer: Note legali a sinistra + Badge "Offerto da JW Notizie" compatto in basso a destra
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    "Dati offline: Wikizionario (CC BY-SA).
-Link esterni a siti ufficiali nel browser.",
+                                    "Dati offline: Wikizionario (CC BY-SA). Link esterni a siti ufficiali nel browser.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f).padding(end = 12.dp)

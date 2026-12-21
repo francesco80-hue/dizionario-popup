@@ -33,7 +33,7 @@ jobs:
           git pull --rebase -X theirs origin main || true
           mkdir -p updates
           gzip -c app/src/main/assets/dictionary.db > updates/dictionary.db.gz
-          printf '{\n  "version": "%s",\n  "url": "https://raw.githubusercontent.com/%s/main/updates/dictionary.db.gz"\n}\n' "$GITHUB_RUN_NUMBER" "$GITHUB_REPOSITORY" > updates/dictionary-manifest.json
+          python3 -c 'import json, os; json.dump({"version": os.environ["GITHUB_RUN_NUMBER"], "url": "https://raw.githubusercontent.com/" + os.environ["GITHUB_REPOSITORY"] + "/main/updates/dictionary.db.gz"}, open("updates/dictionary-manifest.json", "w"), indent=2)'
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add updates/dictionary.db.gz updates/dictionary-manifest.json
@@ -99,7 +99,8 @@ jobs:
           git fetch origin main
           git rebase -X ours origin/main || git rebase --abort || true
           mkdir -p updates
-          printf '{\n  "versionCode": %s,\n  "versionName": "%s",\n  "apkUrl": "https://github.com/%s/releases/download/%s/DizionarioPopup.apk",\n  "notes": "Nuova versione %s disponibile: pronuncia audio offline, schermata riorganizzata e voci piu chiare."\n}\n' "$VERSION_CODE" "$VERSION_NAME" "$GITHUB_REPOSITORY" "$TAG" "$VERSION_NAME" > updates/app-manifest.json
+          export VERSION_CODE VERSION_NAME TAG
+          python3 -c 'import json, os; json.dump({"versionCode": int(os.environ["VERSION_CODE"]), "versionName": os.environ["VERSION_NAME"], "apkUrl": "https://github.com/" + os.environ["GITHUB_REPOSITORY"] + "/releases/download/" + os.environ["TAG"] + "/DizionarioPopup.apk", "notes": "Nuova versione " + os.environ["VERSION_NAME"] + " disponibile: pronuncia audio offline, schermata riorganizzata e voci piu chiare."}, open("updates/app-manifest.json", "w"), indent=2)'
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add updates/app-manifest.json

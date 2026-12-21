@@ -5,10 +5,11 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.speech.tts.TextToSpeech
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 class LookupActivity : ComponentActivity() {
@@ -79,6 +81,34 @@ class LookupActivity : ComponentActivity() {
         val chipBg = if (dark) Color(0xFF26354D) else Color(0xFFE3EFFC)
 
         setContent {
+            var ttsReady by remember { mutableStateOf(false) }
+            val tts = remember {
+                var engine: TextToSpeech? = null
+                engine = TextToSpeech(this@LookupActivity) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        val res = engine?.setLanguage(Locale.ITALIAN)
+                        ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
+                    }
+                }
+                engine
+            }
+
+            DisposableEffect(Unit) {
+                onDispose {
+                    tts?.stop()
+                    tts?.shutdown()
+                }
+            }
+
+            fun speakWord(wordToSpeak: String) {
+                if (wordToSpeak.isBlank()) return
+                if (!ttsReady) {
+                    Toast.makeText(this@LookupActivity, "Sintesi vocale italiana non disponibile sul dispositivo.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                tts?.speak(wordToSpeak, TextToSpeech.QUEUE_FLUSH, null, "lookup_activity_tts")
+            }
+
             val colors = if (dark) {
                 darkColorScheme(
                     primary = accentColor,
@@ -192,12 +222,35 @@ class LookupActivity : ComponentActivity() {
                             Column(Modifier.padding(14.dp)) {
                                 val displayWord = (entry?.word ?: currentWord.ifBlank { "Nessuna parola copiata" })
                                     .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-                                Text(
-                                    displayWord,
-                                    fontSize = (24 * scale).sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = textColor
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        displayWord,
+                                        fontSize = (24 * scale).sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = textColor,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (searchTerm.isNotBlank()) {
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = chipBg,
+                                            border = BorderStroke(1.dp, borderColor),
+                                            modifier = Modifier.clickable { speakWord(searchTerm) }
+                                        ) {
+                                            Text(
+                                                "🔊 Ascolta",
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                fontSize = (12 * scale).sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = accentColor
+                                            )
+                                        }
+                                    }
+                                }
                                 if (entry != null && entry.word.lowercase() != currentWord.lowercase() && currentWord.isNotBlank()) {
                                     Text(
                                         "Forma cercata: $currentWord",
@@ -298,7 +351,32 @@ class LookupActivity : ComponentActivity() {
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text("PRONUNCIA ED ETIMOLOGIA", fontSize = (10 * scale).sp, color = accentColor, fontWeight = FontWeight.Bold)
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                if (entry.hasEtymology) "PRONUNCIA ED ETIMOLOGIA" else "PRONUNCIA",
+                                                fontSize = (10 * scale).sp,
+                                                color = accentColor,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = chipBg,
+                                                border = BorderStroke(1.dp, borderColor),
+                                                modifier = Modifier.clickable { speakWord(entry.word) }
+                                            ) {
+                                                Text(
+                                                    "🔊 Ascolta",
+                                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                                    fontSize = (11 * scale).sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = accentColor
+                                                )
+                                            }
+                                        }
                                         Text(entry.encyclopedia, fontSize = (13 * scale).sp, color = mutedColor)
                                     }
                                 }

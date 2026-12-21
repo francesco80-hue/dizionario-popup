@@ -61,7 +61,7 @@ class LookupActivity : ComponentActivity() {
         } else {
             intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim().orEmpty()
         }
-        val initialWord = selected.split(Regex("\s+")).firstOrNull().orEmpty()
+        val initialWord = selected.split(Regex("""\s+""")).firstOrNull().orEmpty()
             .trim(' ', '.', ',', ';', ':', '!', '?', '“', '”', '"', '(', ')', '[', ']')
 
         setContent {

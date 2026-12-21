@@ -34,7 +34,7 @@ def fold(value):
     value = "".join(ch for ch in value if unicodedata.category(ch) != "Mn")
     return value.replace("’", "'").strip()
 
-def words(items, limit=20):
+def words(items, limit=25):
     out = []
     for item in items or []:
         word = clean(item.get("word") if isinstance(item, dict) else item)
@@ -71,9 +71,8 @@ def main():
     )""")
     db.execute("CREATE INDEX idx_aliases_key ON aliases(alias_key)")
 
-    # Raccoglie e fonde i dati in memoria per non perdere le omonimie (es. nome + aggettivo)
     entries = {}
-    deferred_aliases = []  # (alias_key, target_word_key)
+    deferred_aliases = []
 
     def merge_entry(item):
         word = clean(item.get("word"))
@@ -109,7 +108,7 @@ def main():
                 if prefixed_def not in rec["defs"] and definition not in rec["defs"]:
                     rec["defs"].append(prefixed_def)
             for s in syns:
-                if s not in rec["synonyms"] and len(rec["synonyms"]) < 20:
+                if s not in rec["synonyms"] and len(rec["synonyms"]) < 25:
                     rec["synonyms"].append(s)
             for e in exs:
                 if e not in rec["examples"] and len(rec["examples"]) < 5:
@@ -122,13 +121,11 @@ def main():
                     rec["aliases"].add(ak)
             return False
 
-    # 1. Carica dizionario curato
     if CURATED.exists():
         curated = json.loads(CURATED.read_text(encoding="utf-8"))
         for item in curated:
             merge_entry(item)
 
-    # 2. Carica dump Kaikki / Wiktextract
     imported = 0
     if SOURCE.exists():
         with gzip.open(SOURCE, "rt", encoding="utf-8") as stream:
@@ -145,11 +142,14 @@ def main():
                 if not word or not key:
                     continue
 
-                glosses, examples, synonyms = [], [], []
+                glosses, examples, synonyms, related = [], [], [], []
                 is_only_form_of = True
 
+                # Sinonimi e termini correlati a livello di intera voce (es. "regno")
+                synonyms.extend(words(item.get("synonyms"), 25))
+                related.extend(words(item.get("related"), 15))
+
                 for sense in item.get("senses") or []:
-                    # Controlla se è una voce di rimando (es. forma coniugata -> infinito)
                     form_of_list = sense.get("form_of") or []
                     for f_obj in form_of_list:
                         target = clean(f_obj.get("word") if isinstance(f_obj, dict) else f_obj)
@@ -163,7 +163,6 @@ def main():
 
                     for gloss in sense_glosses:
                         value = clean(gloss)
-                        # Evita di mettere come definizione principale solo "prima persona singolare di..."
                         if value and value not in glosses and not form_of_list:
                             glosses.append(value)
 
@@ -172,14 +171,20 @@ def main():
                         if value and value not in examples:
                             examples.append(value)
 
-                    synonyms.extend(words(sense.get("synonyms"), 20))
+                    synonyms.extend(words(sense.get("synonyms"), 25))
+                    related.extend(words(sense.get("related"), 15))
 
-                # Se la voce serve solo come forma flessa di un altro lemma, l'abbiamo già salvata come alias
                 if is_only_form_of and not glosses:
                     continue
 
                 if not glosses:
                     continue
+
+                # Unisce sinonimi e termini affini evitando duplicati e la parola stessa
+                all_syns = []
+                for s in synonyms + related:
+                    if fold(s) != key and s not in all_syns:
+                        all_syns.append(s)
 
                 forms = []
                 for form in item.get("forms") or []:
@@ -188,7 +193,6 @@ def main():
                         if f_val and f_val not in forms:
                             forms.append(f_val)
 
-                # Estrae IPA ed etimologia per arricchire la scheda
                 extra_info = []
                 for sound in item.get("sounds") or []:
                     if isinstance(sound, dict) and sound.get("ipa"):
@@ -200,13 +204,13 @@ def main():
 
                 raw_pos = clean(item.get("pos"))
                 pos_label = POS_MAP.get(raw_pos, raw_pos)
-                numbered_defs = " • ".join(glosses[:8])
+                numbered_defs = " • ".join(glosses[:12])
 
                 row = {
                     "word": word,
                     "pos": pos_label,
                     "definition": numbered_defs,
-                    "synonyms": list(dict.fromkeys(synonyms))[:20],
+                    "synonyms": all_syns[:25],
                     "examples": examples[:5],
                     "encyclopedia": " | ".join(extra_info),
                     "aliases": forms[:120],
@@ -214,11 +218,10 @@ def main():
                 if merge_entry(row):
                     imported += 1
 
-    # 3. Scrittura su SQLite
     key_to_id = {}
     for key, rec in entries.items():
         pos_str = ", ".join(rec["pos_list"])
-        def_str = " • ".join(rec["defs"][:10])
+        def_str = " • ".join(rec["defs"][:12])
         encyc_str = " | ".join(rec["encyclopedia"][:2])
         cur = db.execute(
             "INSERT INTO entries(word,word_key,pos,definition,synonyms,examples,encyclopedia) VALUES(?,?,?,?,?,?,?)",
@@ -237,7 +240,6 @@ def main():
         for ak in rec["aliases"]:
             db.execute("INSERT OR IGNORE INTO aliases(alias_key,entry_id) VALUES(?,?)", (ak, entry_id))
 
-    # 4. Collega gli alias esterni (form_of) ai lemmi principali
     for alias_key, target_key in deferred_aliases:
         target_id = key_to_id.get(target_key)
         if target_id and alias_key != target_key:

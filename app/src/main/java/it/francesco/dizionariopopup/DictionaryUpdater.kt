@@ -3,6 +3,8 @@ package it.francesco.dizionariopopup
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.Handler
+import android.os.Looper
 import android.widget.Toast
 import org.json.JSONObject
 import java.io.File
@@ -15,6 +17,27 @@ object DictionaryUpdater {
     private const val PREFS = "dictionary_update_settings"
     private const val KEY_VERSION = "installed_release_tag"
     private const val KEY_LAST_CHECK = "last_check_ms"
+
+    fun hasRemoteUpdate(context: Context, onResult: (Boolean) -> Unit) {
+        val appCtx = context.applicationContext
+        Thread {
+            val hasNew = try {
+                val prefs = appCtx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                val conn = URL(MANIFEST_URL).openConnection() as HttpURLConnection
+                conn.connectTimeout = 10000
+                conn.readTimeout = 15000
+                conn.setRequestProperty("Cache-Control", "no-cache")
+                val manifest = conn.inputStream.bufferedReader().use { JSONObject(it.readText()) }
+                conn.disconnect()
+                val version = manifest.optString("version")
+                val current = prefs.getString(KEY_VERSION, "")
+                version.isNotBlank() && version != current
+            } catch (_: Exception) {
+                false
+            }
+            Handler(Looper.getMainLooper()).post { onResult(hasNew) }
+        }.start()
+    }
 
     fun autoCheck(context: Context) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -70,7 +93,7 @@ object DictionaryUpdater {
             } catch (_: Exception) {
                 message = "Controllo non riuscito. Il dizionario attuale resta disponibile."
             }
-            if (showMessage) android.os.Handler(context.mainLooper).post {
+            if (showMessage) Handler(Looper.getMainLooper()).post {
                 Toast.makeText(context, message, Toast.LENGTH_LONG).show()
             }
         }.start()

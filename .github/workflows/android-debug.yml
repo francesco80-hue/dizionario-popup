@@ -42,6 +42,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add updates/dictionary.db.gz updates/dictionary-manifest.json
           git commit -m "Publish offline dictionary database ${GITHUB_RUN_NUMBER}" || exit 0
+          git pull --rebase origin main
           git push origin HEAD:main
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@v4
@@ -90,3 +91,28 @@ jobs:
           name: DizionarioPopup-stable-signed-apk
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+      - name: Publish GitHub Release and App Auto-Update Manifest
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION_CODE=$(grep -E "versionCode\s*=" app/build.gradle.kts | sed -E 's/[^0-9]//g')
+          VERSION_NAME=$(grep -E "versionName\s*=" app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG="v${VERSION_NAME}-${GITHUB_RUN_NUMBER}"
+          cp app/build/outputs/apk/release/app-release.apk DizionarioPopup.apk
+          gh release create "$TAG" DizionarioPopup.apk --title "Dizionario Popup $VERSION_NAME (Build $GITHUB_RUN_NUMBER)" --notes "Aggiornamento Dizionario Popup: nuova icona, layout tablet, JW.ORG e Biblioteca Online."
+          mkdir -p updates
+          cat > updates/app-manifest.json <<EOF
+          {
+            "versionCode": ${VERSION_CODE},
+            "versionName": "${VERSION_NAME}",
+            "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/DizionarioPopup.apk",
+            "notes": "Nuova versione ${VERSION_NAME} disponibile: grafica rinnovata, ricerca diretta JW.ORG e Biblioteca Online."
+          }
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates/app-manifest.json
+          git commit -m "Publish app auto-update manifest ${TAG}" || exit 0
+          git pull --rebase origin main
+          git push origin HEAD:main

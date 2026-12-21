@@ -9,6 +9,8 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import java.util.Locale
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
@@ -60,6 +63,34 @@ class MainActivity : ComponentActivity() {
         AppUpdater.checkForUpdate(this, manual = false)
 
         setContent {
+            var ttsReady by remember { mutableStateOf(false) }
+            val tts = remember {
+                var engine: TextToSpeech? = null
+                engine = TextToSpeech(this@MainActivity) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        val res = engine?.setLanguage(Locale.ITALIAN)
+                        ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
+                    }
+                }
+                engine
+            }
+
+            DisposableEffect(Unit) {
+                onDispose {
+                    tts?.stop()
+                    tts?.shutdown()
+                }
+            }
+
+            fun speakWord(wordToSpeak: String) {
+                if (wordToSpeak.isBlank()) return
+                if (!ttsReady) {
+                    Toast.makeText(this@MainActivity, "Sintesi vocale italiana non disponibile sul dispositivo.", Toast.LENGTH_SHORT).show()
+                    return
+                }
+                tts?.speak(wordToSpeak, TextToSpeech.QUEUE_FLUSH, null, "main_activity_tts")
+            }
+
             var themePref by remember { mutableStateOf(AppPrefs.getTheme(this)) }
             var textSizePref by remember { mutableStateOf(AppPrefs.getTextSize(this)) }
             var closeOutsidePref by remember { mutableStateOf(AppPrefs.getCloseOnOutsideTouch(this)) }
@@ -92,7 +123,6 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // Palette pastello per i riquadri principali
             val skyCardBg = if (dark) Color(0xFF16283E) else Color(0xFFEAF3FF)
             val skyCardBorder = if (dark) Color(0xFF2B4C75) else Color(0xFFBFDBFE)
             val skyAccent = if (dark) Color(0xFF7DD3FC) else Color(0xFF1D4ED8)
@@ -184,7 +214,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
 
-                            // 1. SUBITO IN CIMA: COME SI USA (Pastello Azzurro Cielo #EAF3FF)
+                            // 1. IN CIMA (TUTTA LARGHEZZA): COME SI USA (Pastello Azzurro Cielo)
                             Surface(
                                 shape = RoundedCornerShape(18.dp),
                                 color = skyCardBg,
@@ -232,106 +262,387 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            // 2. RIQUADRI AFFIANCATI SU TABLET / IMPILATI SU SMARTPHONE
-                            val bubbleCard: @Composable (Modifier) -> Unit = { mod ->
-                                Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = mintCardBg,
-                                    border = BorderStroke(1.5.dp, mintCardBorder),
-                                    modifier = mod
-                                ) {
-                                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // 2. SUBITO SOTTO (BARRA ORIZZONTALE COMPATTA A TUTTA LARGHEZZA): PULSANTE MOBILE (Pastello Menta)
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = mintCardBg,
+                                border = BorderStroke(1.5.dp, mintCardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                    ) {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Text(
+                                                    "PULSANTE MOBILE",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = mintAccent,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                                Surface(
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    color = if (serviceRunning) Color(0xFF16A34A) else mintAccent.copy(alpha = 0.14f)
+                                                ) {
+                                                    Text(
+                                                        if (serviceRunning) "ATTIVO" else "SPENTO",
+                                                        fontSize = 10.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (serviceRunning) Color.White else mintAccent,
+                                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                if (!overlayGranted) {
+                                                    "Concedi il permesso 'Mostra sopra altre app' per attivare l'icona mobile."
+                                                } else {
+                                                    "Nascondibile anche trascinandola su ✕ Nascondi in basso o dalla notifica."
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+
+                                        Column(
+                                            horizontalAlignment = Alignment.End,
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Button(
+                                                onClick = {
+                                                    if (!Settings.canDrawOverlays(this@MainActivity)) {
+                                                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                                                    } else if (serviceRunning) {
+                                                        stopService(Intent(this@MainActivity, FloatingButtonService::class.java))
+                                                        serviceRunning = false
+                                                    } else {
+                                                        ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, FloatingButtonService::class.java))
+                                                        serviceRunning = true
+                                                    }
+                                                },
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (serviceRunning) Color(0xFF475569) else mintAccent,
+                                                    contentColor = Color.White
+                                                ),
+                                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
+                                            ) {
+                                                Text(
+                                                    if (!overlayGranted) "Concedi permesso"
+                                                    else if (serviceRunning) "Disattiva"
+                                                    else "Attiva",
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 13.sp
+                                                )
+                                            }
+
+                                            if (!overlayGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        startActivity(
+                                                            Intent(
+                                                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                                Uri.fromParts("package", packageName, null)
+                                                            )
+                                                        )
+                                                    },
+                                                    border = BorderStroke(1.dp, mintAccent),
+                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                                ) {
+                                                    Text(
+                                                        "Sblocca permesso (Android 13/14/15)",
+                                                        color = mintAccent,
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (!overlayGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        Text(
+                                            "Se l'opzione è in grigio: tocca Sblocca permesso → menu ⋮ in alto a destra → Consenti impostazioni con restrizioni.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+
+                            // 3. AL CENTRO (TUTTA LARGHEZZA, PROTAGONISTA): RICERCA DI PROVA (Pastello Lavanda)
+                            Surface(
+                                shape = RoundedCornerShape(18.dp),
+                                color = lavenderCardBg,
+                                border = BorderStroke(1.5.dp, lavenderCardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        "RICERCA DI PROVA",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = lavenderAccent,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    OutlinedTextField(
+                                        value = query,
+                                        onValueChange = { query = it },
+                                        label = { Text("Scrivi una parola da cercare…") },
+                                        singleLine = true,
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedContainerColor = neutralCardBg,
+                                            unfocusedContainerColor = neutralCardBg,
+                                            focusedBorderColor = lavenderAccent
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+
+                                    if (history.isNotEmpty()) {
                                         Row(
                                             Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                "PULSANTE MOBILE",
-                                                style = MaterialTheme.typography.labelLarge,
-                                                color = mintAccent,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Surface(
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = if (serviceRunning) Color(0xFF16A34A) else mintAccent.copy(alpha = 0.14f)
-                                            ) {
-                                                Text(
-                                                    if (serviceRunning) "ATTIVO" else "SPENTO",
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = if (serviceRunning) Color.White else mintAccent,
-                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                                )
-                                            }
-                                        }
-
-                                        Text(
-                                            if (!overlayGranted) {
-                                                "Concedi il permesso 'Mostra sopra altre app' per attivare l'icona mobile."
-                                            } else {
-                                                "Puoi nascondere l'icona mobile in 3 modi: dal tasto qui sotto, trascinandola su ✕ Nascondi in basso, oppure dal tasto Disattiva nella notifica."
-                                            },
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-
-                                        Button(
-                                            onClick = {
-                                                if (!Settings.canDrawOverlays(this@MainActivity)) {
-                                                    startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                                                } else if (serviceRunning) {
-                                                    stopService(Intent(this@MainActivity, FloatingButtonService::class.java))
-                                                    serviceRunning = false
-                                                } else {
-                                                    ContextCompat.startForegroundService(this@MainActivity, Intent(this@MainActivity, FloatingButtonService::class.java))
-                                                    serviceRunning = true
-                                                }
-                                            },
-                                            colors = ButtonDefaults.buttonColors(
-                                                containerColor = if (serviceRunning) Color(0xFF475569) else mintAccent,
-                                                contentColor = Color.White
-                                            ),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Text(
-                                                if (!overlayGranted) "Concedi permesso overlay"
-                                                else if (serviceRunning) "Disattiva icona mobile"
-                                                else "Attiva icona mobile",
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                        }
-
-                                        if (!overlayGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                            OutlinedButton(
-                                                onClick = {
-                                                    startActivity(
-                                                        Intent(
-                                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                                            Uri.fromParts("package", packageName, null)
-                                                        )
-                                                    )
-                                                },
-                                                border = BorderStroke(1.dp, mintAccent),
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Text(
-                                                    "Sblocca permesso (Android 13/14/15)",
-                                                    color = mintAccent,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = FontWeight.Bold
-                                                )
-                                            }
-                                            Text(
-                                                "Se l'opzione è in grigio: tocca Sblocca permesso → menu ⋮ in alto a destra → Consenti impostazioni con restrizioni.",
+                                                "Ultime 5 parole cercate:",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
+                                            Text(
+                                                "Cancella",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = lavenderAccent,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.clickable {
+                                                    SearchHistory.clear(this@MainActivity)
+                                                    history = emptyList()
+                                                }
+                                            )
+                                        }
+                                        @OptIn(ExperimentalLayoutApi::class)
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            history.take(5).forEach { item ->
+                                                Surface(
+                                                    color = neutralCardBg,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    border = BorderStroke(1.dp, lavenderCardBorder),
+                                                    modifier = Modifier.clickable { query = item }
+                                                ) {
+                                                    Text(
+                                                        item,
+                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurface
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    if (result != null) {
+                                        Surface(
+                                            shape = RoundedCornerShape(14.dp),
+                                            color = neutralCardBg,
+                                            border = BorderStroke(1.dp, lavenderCardBorder),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Row(
+                                                    Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    Text(
+                                                        result.word,
+                                                        style = MaterialTheme.typography.headlineSmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Surface(
+                                                        shape = RoundedCornerShape(10.dp),
+                                                        color = lavenderCardBg,
+                                                        border = BorderStroke(1.dp, lavenderCardBorder),
+                                                        modifier = Modifier.clickable { speakWord(result.word) }
+                                                    ) {
+                                                        Text(
+                                                            "🔊 Ascolta",
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold,
+                                                            color = lavenderAccent
+                                                        )
+                                                    }
+                                                    Button(
+                                                        onClick = {
+                                                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                                                            clipboard.setPrimaryClip(ClipData.newPlainText("Definizione", "${result.word}: ${result.definition}"))
+                                                            copiedFeedback = true
+                                                        },
+                                                        colors = ButtonDefaults.buttonColors(
+                                                            containerColor = if (copiedFeedback) Color(0xFF16A34A) else lavenderCardBg,
+                                                            contentColor = if (copiedFeedback) Color.White else lavenderAccent
+                                                        ),
+                                                        border = if (copiedFeedback) null else BorderStroke(1.dp, lavenderCardBorder),
+                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                                                    ) {
+                                                        Text(
+                                                            if (copiedFeedback) "✓ Copiato" else "Copia definizione",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+
+                                                if (result.pos.isNotBlank()) {
+                                                    Surface(color = lavenderCardBg, shape = RoundedCornerShape(8.dp)) {
+                                                        Text(
+                                                            result.pos,
+                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            color = lavenderAccent,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                    }
+                                                }
+                                                Text(result.definition, style = MaterialTheme.typography.bodyMedium)
+
+                                                if (result.synonyms.isNotEmpty()) {
+                                                    Text("Sinonimi e termini affini:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                    @OptIn(ExperimentalLayoutApi::class)
+                                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                        result.synonyms.distinct().take(15).forEach { syn ->
+                                                            Surface(
+                                                                color = lavenderCardBg,
+                                                                shape = RoundedCornerShape(8.dp),
+                                                                modifier = Modifier.clickable { query = syn }
+                                                            ) {
+                                                                Text(syn, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                if (result.examples.isNotEmpty()) {
+                                                    Text("Esempi:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                                    result.examples.take(3).forEach { Text("“$it”", style = MaterialTheme.typography.bodySmall) }
+                                                }
+
+                                                if (result.encyclopedia.isNotBlank()) {
+                                                    HorizontalDivider()
+                                                    Row(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.SpaceBetween
+                                                    ) {
+                                                        Text(
+                                                            if (result.hasEtymology) "Pronuncia ed etimologia:" else "Pronuncia:",
+                                                            style = MaterialTheme.typography.titleSmall,
+                                                            fontWeight = FontWeight.Bold
+                                                        )
+                                                        Surface(
+                                                            shape = RoundedCornerShape(8.dp),
+                                                            color = lavenderCardBg,
+                                                            border = BorderStroke(1.dp, lavenderCardBorder),
+                                                            modifier = Modifier.clickable { speakWord(result.word) }
+                                                        ) {
+                                                            Text(
+                                                                "🔊 Ascolta",
+                                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                fontWeight = FontWeight.Bold,
+                                                                color = lavenderAccent
+                                                            )
+                                                        }
+                                                    }
+                                                    Text(result.encyclopedia, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                }
+                                            }
+                                        }
+                                    } else if (query.isNotBlank()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                "Nessun risultato offline. Puoi cercarla online qui sotto.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = neutralCardBg,
+                                                border = BorderStroke(1.dp, lavenderCardBorder),
+                                                modifier = Modifier.clickable { speakWord(query.trim()) }
+                                            ) {
+                                                Text(
+                                                    "🔊 Ascolta",
+                                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = lavenderAccent
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    val searchTerm = (result?.word ?: query.trim()).ifBlank { "parola" }
+                                    val encoded = Uri.encode(searchTerm)
+                                    HorizontalDivider(color = lavenderCardBorder)
+                                    Text(
+                                        if (query.isBlank()) "APPROFONDISCI ONLINE (ESEMPIO)" else "APPROFONDISCI ONLINE: «$searchTerm»",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = lavenderAccent,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        SourcePillButton(
+                                            mark = "G",
+                                            label = "Google",
+                                            badgeBg = if (dark) Color(0xFF1E3A5F) else Color(0xFFE3F2FD),
+                                            badgeText = if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0),
+                                            cardBg = neutralCardBg,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            openUrl("https://www.google.com/search?q=" + Uri.encode("$searchTerm significato"))
+                                        }
+                                        SourcePillButton(
+                                            mark = "JW",
+                                            label = "JW.ORG",
+                                            badgeBg = if (dark) Color(0xFF283059) else Color(0xFFE8EAF6),
+                                            badgeText = if (dark) Color(0xFF9FA8DA) else Color(0xFF283593),
+                                            cardBg = neutralCardBg,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            openUrl("https://www.jw.org/it/cerca/?q=$encoded")
+                                        }
+                                        SourcePillButton(
+                                            mark = "WOL",
+                                            label = "Biblioteca",
+                                            badgeBg = if (dark) Color(0xFF4A3B18) else Color(0xFFFFF8E1),
+                                            badgeText = if (dark) Color(0xFFFFE082) else Color(0xFFB27B00),
+                                            cardBg = neutralCardBg,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            openUrl("https://wol.jw.org/it/wol/s/r6/lp-i?q=$encoded")
                                         }
                                     }
                                 }
                             }
 
+                            // 4. SUBITO SOTTO RICERCA DI PROVA: AGGIORNAMENTI E IMPOSTAZIONI
                             val updateCard: @Composable (Modifier) -> Unit = { mod ->
                                 Surface(
                                     shape = RoundedCornerShape(18.dp),
@@ -424,302 +735,102 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
 
-                            if (isTablet) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    bubbleCard(Modifier.weight(1f))
-                                    updateCard(Modifier.weight(1f))
-                                }
-                            } else {
-                                bubbleCard(Modifier.fillMaxWidth())
-                                updateCard(Modifier.fillMaxWidth())
-                            }
-
-                            // 3. RICERCA DI PROVA (Pastello Lavanda #F3EEFF)
-                            Surface(
-                                shape = RoundedCornerShape(18.dp),
-                                color = lavenderCardBg,
-                                border = BorderStroke(1.5.dp, lavenderCardBorder),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Text(
-                                        "RICERCA DI PROVA",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = lavenderAccent,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    OutlinedTextField(
-                                        value = query,
-                                        onValueChange = { query = it },
-                                        label = { Text("Scrivi una parola da cercare…") },
-                                        singleLine = true,
-                                        colors = OutlinedTextFieldDefaults.colors(
-                                            focusedContainerColor = neutralCardBg,
-                                            unfocusedContainerColor = neutralCardBg,
-                                            focusedBorderColor = lavenderAccent
-                                        ),
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-
-                                    if (history.isNotEmpty()) {
+                            val settingsCard: @Composable (Modifier) -> Unit = { mod ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = neutralCardBg,
+                                    border = BorderStroke(1.dp, neutralCardBorder),
+                                    modifier = mod
+                                ) {
+                                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Row(
-                                            Modifier.fillMaxWidth(),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clickable { settingsExpanded = !settingsExpanded },
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Text(
-                                                "Ultime 5 parole cercate:",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                "IMPOSTAZIONI",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                fontWeight = FontWeight.Bold
                                             )
                                             Text(
-                                                "Cancella",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = lavenderAccent,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.clickable {
-                                                    SearchHistory.clear(this@MainActivity)
-                                                    history = emptyList()
-                                                }
+                                                if (settingsExpanded) "▲" else "▼",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
-                                        @OptIn(ExperimentalLayoutApi::class)
-                                        FlowRow(
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            history.take(5).forEach { item ->
-                                                Surface(
-                                                    color = neutralCardBg,
-                                                    shape = RoundedCornerShape(10.dp),
-                                                    border = BorderStroke(1.dp, lavenderCardBorder),
-                                                    modifier = Modifier.clickable { query = item }
-                                                ) {
-                                                    Text(
-                                                        item,
-                                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurface
-                                                    )
+
+                                        if (settingsExpanded) {
+                                            HorizontalDivider(color = neutralCardBorder)
+
+                                            Text("Tema di lettura", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OptionChip("Sistema", themePref == AppPrefs.THEME_SYSTEM, Modifier.weight(1f)) {
+                                                    themePref = AppPrefs.THEME_SYSTEM
+                                                    AppPrefs.setTheme(this@MainActivity, AppPrefs.THEME_SYSTEM)
+                                                }
+                                                OptionChip("Chiaro", themePref == AppPrefs.THEME_LIGHT, Modifier.weight(1f)) {
+                                                    themePref = AppPrefs.THEME_LIGHT
+                                                    AppPrefs.setTheme(this@MainActivity, AppPrefs.THEME_LIGHT)
+                                                }
+                                                OptionChip("Scuro", themePref == AppPrefs.THEME_DARK, Modifier.weight(1f)) {
+                                                    themePref = AppPrefs.THEME_DARK
+                                                    AppPrefs.setTheme(this@MainActivity, AppPrefs.THEME_DARK)
                                                 }
                                             }
-                                        }
-                                    }
 
-                                    if (result != null) {
-                                        Surface(
-                                            shape = RoundedCornerShape(14.dp),
-                                            color = neutralCardBg,
-                                            border = BorderStroke(1.dp, lavenderCardBorder),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                Row(
-                                                    Modifier.fillMaxWidth(),
-                                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Text(
-                                                        result.word,
-                                                        style = MaterialTheme.typography.headlineSmall,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.weight(1f)
-                                                    )
-                                                    Button(
-                                                        onClick = {
-                                                            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                                                            clipboard.setPrimaryClip(ClipData.newPlainText("Definizione", "${result.word}: ${result.definition}"))
-                                                            copiedFeedback = true
-                                                        },
-                                                        colors = ButtonDefaults.buttonColors(
-                                                            containerColor = if (copiedFeedback) Color(0xFF16A34A) else lavenderCardBg,
-                                                            contentColor = if (copiedFeedback) Color.White else lavenderAccent
-                                                        ),
-                                                        border = if (copiedFeedback) null else BorderStroke(1.dp, lavenderCardBorder),
-                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                                    ) {
-                                                        Text(
-                                                            if (copiedFeedback) "✓ Copiato" else "Copia definizione",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            fontWeight = FontWeight.Bold
-                                                        )
-                                                    }
+                                            Text("Dimensione testo popup", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OptionChip("Normale", textSizePref == AppPrefs.TEXT_NORMAL, Modifier.weight(1f)) {
+                                                    textSizePref = AppPrefs.TEXT_NORMAL
+                                                    AppPrefs.setTextSize(this@MainActivity, AppPrefs.TEXT_NORMAL)
                                                 }
-
-                                                if (result.pos.isNotBlank()) {
-                                                    Surface(color = lavenderCardBg, shape = RoundedCornerShape(8.dp)) {
-                                                        Text(
-                                                            result.pos,
-                                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            color = lavenderAccent,
-                                                            fontWeight = FontWeight.Bold
-                                                        )
-                                                    }
-                                                }
-                                                Text(result.definition, style = MaterialTheme.typography.bodyMedium)
-
-                                                if (result.synonyms.isNotEmpty()) {
-                                                    Text("Sinonimi e termini affini:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                                    @OptIn(ExperimentalLayoutApi::class)
-                                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        result.synonyms.distinct().take(15).forEach { syn ->
-                                                            Surface(
-                                                                color = lavenderCardBg,
-                                                                shape = RoundedCornerShape(8.dp),
-                                                                modifier = Modifier.clickable { query = syn }
-                                                            ) {
-                                                                Text(syn, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
-                                                            }
-                                                        }
-                                                    }
-                                                }
-
-                                                if (result.examples.isNotEmpty()) {
-                                                    Text("Esempi:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                                                    result.examples.take(3).forEach { Text("“$it”", style = MaterialTheme.typography.bodySmall) }
-                                                }
-
-                                                if (result.encyclopedia.isNotBlank()) {
-                                                    HorizontalDivider()
-                                                    Text(result.encyclopedia, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                OptionChip("Grande", textSizePref == AppPrefs.TEXT_LARGE, Modifier.weight(1f)) {
+                                                    textSizePref = AppPrefs.TEXT_LARGE
+                                                    AppPrefs.setTextSize(this@MainActivity, AppPrefs.TEXT_LARGE)
                                                 }
                                             }
-                                        }
-                                    } else if (query.isNotBlank()) {
-                                        Text(
-                                            "Nessun risultato offline. Puoi cercarla online qui sotto.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
 
-                                    val searchTerm = (result?.word ?: query.trim()).ifBlank { "parola" }
-                                    val encoded = Uri.encode(searchTerm)
-                                    HorizontalDivider(color = lavenderCardBorder)
-                                    Text(
-                                        if (query.isBlank()) "APPROFONDISCI ONLINE (ESEMPIO)" else "APPROFONDISCI ONLINE: «$searchTerm»",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = lavenderAccent,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        SourcePillButton(
-                                            mark = "G",
-                                            label = "Google",
-                                            badgeBg = if (dark) Color(0xFF1E3A5F) else Color(0xFFE3F2FD),
-                                            badgeText = if (dark) Color(0xFF90CAF9) else Color(0xFF1565C0),
-                                            cardBg = neutralCardBg,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            openUrl("https://www.google.com/search?q=" + Uri.encode("$searchTerm significato"))
-                                        }
-                                        SourcePillButton(
-                                            mark = "JW",
-                                            label = "JW.ORG",
-                                            badgeBg = if (dark) Color(0xFF283059) else Color(0xFFE8EAF6),
-                                            badgeText = if (dark) Color(0xFF9FA8DA) else Color(0xFF283593),
-                                            cardBg = neutralCardBg,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            openUrl("https://www.jw.org/it/cerca/?q=$encoded")
-                                        }
-                                        SourcePillButton(
-                                            mark = "WOL",
-                                            label = "Biblioteca",
-                                            badgeBg = if (dark) Color(0xFF4A3B18) else Color(0xFFFFF8E1),
-                                            badgeText = if (dark) Color(0xFFFFE082) else Color(0xFFB27B00),
-                                            cardBg = neutralCardBg,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            openUrl("https://wol.jw.org/it/wol/s/r6/lp-i?q=$encoded")
-                                        }
-                                    }
-                                }
-                            }
-
-                            // 4. SEZIONE DISCRETA IMPOSTAZIONI (Espandibile, chiusa all'apertura)
-                            Surface(
-                                shape = RoundedCornerShape(16.dp),
-                                color = neutralCardBg,
-                                border = BorderStroke(1.dp, neutralCardBorder),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clickable { settingsExpanded = !settingsExpanded },
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            "IMPOSTAZIONI",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                        Text(
-                                            if (settingsExpanded) "▲" else "▼",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-
-                                    if (settingsExpanded) {
-                                        HorizontalDivider(color = neutralCardBorder)
-
-                                        Text("Tema di lettura", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OptionChip("Sistema", themePref == AppPrefs.THEME_SYSTEM, Modifier.weight(1f)) {
-                                                themePref = AppPrefs.THEME_SYSTEM
-                                                AppPrefs.setTheme(this@MainActivity, AppPrefs.THEME_SYSTEM)
-                                            }
-                                            OptionChip("Chiaro", themePref == AppPrefs.THEME_LIGHT, Modifier.weight(1f)) {
-                                                themePref = AppPrefs.THEME_LIGHT
-                                                AppPrefs.setTheme(this@MainActivity, AppPrefs.THEME_LIGHT)
-                                            }
-                                            OptionChip("Scuro", themePref == AppPrefs.THEME_DARK, Modifier.weight(1f)) {
-                                                themePref = AppPrefs.THEME_DARK
-                                                AppPrefs.setTheme(this@MainActivity, AppPrefs.THEME_DARK)
-                                            }
-                                        }
-
-                                        Text("Dimensione testo popup", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OptionChip("Normale", textSizePref == AppPrefs.TEXT_NORMAL, Modifier.weight(1f)) {
-                                                textSizePref = AppPrefs.TEXT_NORMAL
-                                                AppPrefs.setTextSize(this@MainActivity, AppPrefs.TEXT_NORMAL)
-                                            }
-                                            OptionChip("Grande", textSizePref == AppPrefs.TEXT_LARGE, Modifier.weight(1f)) {
-                                                textSizePref = AppPrefs.TEXT_LARGE
-                                                AppPrefs.setTextSize(this@MainActivity, AppPrefs.TEXT_LARGE)
-                                            }
-                                        }
-
-                                        Text("Chiusura al tocco esterno", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OptionChip("Sì (tocco fuori)", closeOutsidePref, Modifier.weight(1f)) {
-                                                closeOutsidePref = true
-                                                AppPrefs.setCloseOnOutsideTouch(this@MainActivity, true)
-                                            }
-                                            OptionChip("No (solo ✕)", !closeOutsidePref, Modifier.weight(1f)) {
-                                                closeOutsidePref = false
-                                                AppPrefs.setCloseOnOutsideTouch(this@MainActivity, false)
+                                            Text("Chiusura al tocco esterno", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                OptionChip("Sì (tocco fuori)", closeOutsidePref, Modifier.weight(1f)) {
+                                                    closeOutsidePref = true
+                                                    AppPrefs.setCloseOnOutsideTouch(this@MainActivity, true)
+                                                }
+                                                OptionChip("No (solo ✕)", !closeOutsidePref, Modifier.weight(1f)) {
+                                                    closeOutsidePref = false
+                                                    AppPrefs.setCloseOnOutsideTouch(this@MainActivity, false)
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
 
-                            // 5. NOTE LEGALI / TRASPARENZA
+                            if (isTablet) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.Top
+                                ) {
+                                    updateCard(Modifier.weight(1f))
+                                    settingsCard(Modifier.weight(1f))
+                                }
+                            } else {
+                                updateCard(Modifier.fillMaxWidth())
+                                settingsCard(Modifier.fillMaxWidth())
+                            }
+
+                            // 5. IN FONDO: NOTE LEGALI / TRASPARENZA E BADGE PROMOZIONALE JW NOTIZIE
                             Text(
                                 "I dati offline provengono da Wikizionario (licenza libera CC BY-SA). I link esterni aprono i siti ufficiali nel browser senza copiare contenuti protetti.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
 
-                            // 6. BADGE PROMOZIONALE COMPATTO ALLINEATO IN BASSO A DESTRA
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.End

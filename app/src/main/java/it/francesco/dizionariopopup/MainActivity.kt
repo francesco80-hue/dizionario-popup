@@ -199,7 +199,7 @@ class MainActivity : ComponentActivity() {
                                         fontWeight = FontWeight.Bold
                                     )
                                     Text(
-                                        "1. Attiva l'icona mobile qui sotto (se Android la blocca, usa il tasto "Sblocca permesso").",
+                                        "1. Attiva l'icona mobile qui sotto (se Android la blocca, usa il tasto «Sblocca permesso»).",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
@@ -598,7 +598,7 @@ class MainActivity : ComponentActivity() {
                                     val encoded = Uri.encode(searchTerm)
                                     HorizontalDivider(color = lavenderCardBorder)
                                     Text(
-                                        if (query.isBlank()) "APPROFONDISCI ONLINE (ESEMPIO)" else "APPROFONDISCI ONLINE: "$searchTerm"",
+                                        if (query.isBlank()) "APPROFONDISCI ONLINE (ESEMPIO)" else "APPROFONDISCI ONLINE: «$searchTerm»",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = lavenderAccent,
                                         fontWeight = FontWeight.Bold

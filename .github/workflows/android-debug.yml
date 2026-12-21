@@ -30,6 +30,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          git pull --rebase -X theirs origin main || true
           mkdir -p updates
           gzip -c app/src/main/assets/dictionary.db > updates/dictionary.db.gz
           cat > updates/dictionary-manifest.json <<EOF
@@ -42,7 +43,6 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add updates/dictionary.db.gz updates/dictionary-manifest.json
           git commit -m "Publish offline dictionary database ${GITHUB_RUN_NUMBER}" || exit 0
-          git pull --rebase origin main
           git push origin HEAD:main
       - name: Set up Android SDK command-line tools
         uses: android-actions/setup-android@v4
@@ -101,6 +101,8 @@ jobs:
           TAG="v${VERSION_NAME}-${GITHUB_RUN_NUMBER}"
           cp app/build/outputs/apk/release/app-release.apk DizionarioPopup.apk
           gh release create "$TAG" DizionarioPopup.apk --title "Dizionario Popup $VERSION_NAME (Build $GITHUB_RUN_NUMBER)" --notes-file updates/release-notes.md
+          git fetch origin main
+          git rebase -X ours origin/main || git rebase --abort || true
           mkdir -p updates
           cat > updates/app-manifest.json <<EOF
           {
@@ -114,5 +116,4 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add updates/app-manifest.json
           git commit -m "Publish app auto-update manifest ${TAG}" || exit 0
-          git pull --rebase origin main
           git push origin HEAD:main

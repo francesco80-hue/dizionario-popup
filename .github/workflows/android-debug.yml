@@ -33,12 +33,7 @@ jobs:
           git pull --rebase -X theirs origin main || true
           mkdir -p updates
           gzip -c app/src/main/assets/dictionary.db > updates/dictionary.db.gz
-          cat > updates/dictionary-manifest.json <<EOF
-          {
-            "version": "${GITHUB_RUN_NUMBER}",
-            "url": "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/updates/dictionary.db.gz"
-          }
-          EOF
+          printf '{\n  "version": "%s",\n  "url": "https://raw.githubusercontent.com/%s/main/updates/dictionary.db.gz"\n}\n' "$GITHUB_RUN_NUMBER" "$GITHUB_REPOSITORY" > updates/dictionary-manifest.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add updates/dictionary.db.gz updates/dictionary-manifest.json
@@ -104,14 +99,7 @@ jobs:
           git fetch origin main
           git rebase -X ours origin/main || git rebase --abort || true
           mkdir -p updates
-          cat > updates/app-manifest.json <<EOF
-          {
-            "versionCode": ${VERSION_CODE},
-            "versionName": "${VERSION_NAME}",
-            "apkUrl": "https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/DizionarioPopup.apk",
-            "notes": "Nuova versione ${VERSION_NAME} disponibile: pronuncia audio offline, schermata riorganizzata e voci più chiare."
-          }
-          EOF
+          printf '{\n  "versionCode": %s,\n  "versionName": "%s",\n  "apkUrl": "https://github.com/%s/releases/download/%s/DizionarioPopup.apk",\n  "notes": "Nuova versione %s disponibile: pronuncia audio offline, schermata riorganizzata e voci piu chiare."\n}\n' "$VERSION_CODE" "$VERSION_NAME" "$GITHUB_REPOSITORY" "$TAG" "$VERSION_NAME" > updates/app-manifest.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add updates/app-manifest.json
